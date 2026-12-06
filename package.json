@@ -10,7 +10,9 @@
     "build:embed": "node scripts/build-embed.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "tree:bootstrap": "sh scripts/tree-bootstrap.sh",
+    "tree:teardown": "sh scripts/tree-teardown.sh"
   },
   "dependencies": {
     "@ffmpeg/core-mt": "^0.12.10",

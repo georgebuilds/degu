@@ -1,4 +1,4 @@
-.PHONY: build cli app dev test test-go test-js clean install
+.PHONY: build cli app dev test test-go test-js clean install tree-bootstrap tree-teardown
 
 VERSION ?= dev
 BIN     := bin/degu
@@ -34,3 +34,9 @@ install: cli
 
 clean:
 	@rm -rf bin dist build/bin internal/server/static/index.html
+
+tree-bootstrap: ## Prepare a git worktree (Go caches/modules + frontend node_modules)
+	@./scripts/tree-bootstrap.sh
+
+tree-teardown: ## Remove worktree-local artifacts while keeping shared caches
+	@./scripts/tree-teardown.sh

@@ -45,3 +45,6 @@ frontend/
 
 # Claude Code agent state (worktrees, local settings, preview launch config)
 .claude/
+
+# Local workspace configuration
+orca.yaml

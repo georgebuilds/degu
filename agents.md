@@ -37,6 +37,8 @@ npm run build        # tsc -b && vite build — must pass before finishing
 npm run preview      # serve production SPA bundle locally
 npm test             # Vitest run (CI mode)
 npm run test:watch   # Vitest watch
+make tree-bootstrap  # Worktree setup: shared Go caches + node_modules (idempotent; also `npm run tree:bootstrap`)
+make tree-teardown   # Worktree cleanup: remove local artifacts, keep shared caches (also `npm run tree:teardown`)
 ```
 
 Run **`npm run build`** after substantive changes to ensure TypeScript and the bundle succeed.

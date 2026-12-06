@@ -15,6 +15,18 @@ npm run test:watch   # Vitest watch
 
 `npm run build` must pass before a change is ready to merge.
 
+### Git worktrees
+
+For git worktrees, use the idempotent `Makefile` targets (or `npm` script aliases) backed by `scripts/tree-bootstrap.sh` and `scripts/tree-teardown.sh`:
+
+```bash
+make tree-bootstrap   # or: npm run tree:bootstrap
+make tree-teardown    # or: npm run tree:teardown
+```
+
+- `tree-bootstrap` ensures shared `GOMODCACHE`/`GOCACHE` directories exist, warms `go mod download` when `go` is installed (logging a warning and continuing if `go` is absent), and hydrates `node_modules` from the shared npm cache.
+- `tree-teardown` removes worktree-local dependencies, build outputs, binaries, and coverage artifacts (`node_modules/`, `dist/`, `coverage/`, `coverage.out`, `bin/`, `build/bin/`, `internal/server/static/index.html`) while preserving shared Go and npm caches for sibling worktrees.
+
 ## Code style
 
 - **Preact 10 + hooks** (`preact/hooks`, `preact/compat` for `memo`). No new UI frameworks.

@@ -22,9 +22,11 @@ jobs:
       - run: npx tsc -b
       - run: npm test -- --run --coverage
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v6
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          flags: frontend
       - run: npm run build
 
   backend:
@@ -38,6 +40,8 @@ jobs:
       - run: go build ./...
       - run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v6
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out
+          flags: backend

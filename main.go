@@ -149,7 +149,9 @@ func main() {
 				if ptr := appCtx.Load(); ptr != nil {
 					c := *ptr
 					wailsruntime.Show(c)
-					wailsruntime.WindowUnminimise(c)
+					if wailsruntime.WindowIsMinimised(c) {
+						wailsruntime.WindowUnminimise(c)
+					}
 					wailsruntime.WindowShow(c)
 				}
 			},

@@ -74,10 +74,16 @@ function triggerBlobDownload(blob: Blob, filename: string): boolean {
  * 3. Otherwise use `showSaveFilePicker` when supported, or fall back to a browser
  *    `<a download>` blob download.
  */
+export type SaveTrimmedVideoOptions = {
+  /** Called with the actual filename written when saved to a sibling folder or download. */
+  onResolvedName?: (name: string) => void
+}
+
 export async function saveTrimmedVideoBlob(
   blob: Blob,
   suggestedName: string,
-  directoryHandle: FileSystemDirectoryHandle | null
+  directoryHandle: FileSystemDirectoryHandle | null,
+  options?: SaveTrimmedVideoOptions
 ): Promise<TrimSaveLocation> {
   const hasSavePicker =
     typeof window !== 'undefined' && 'showSaveFilePicker' in window
@@ -86,6 +92,7 @@ export async function saveTrimmedVideoBlob(
     const exists = await fileExistsInDir(directoryHandle, suggestedName)
     if (!exists) {
       if (await writeToDirectory(directoryHandle, suggestedName, blob)) {
+        options?.onResolvedName?.(suggestedName)
         return 'currentFolder'
       }
     } else if (!hasSavePicker) {
@@ -93,6 +100,7 @@ export async function saveTrimmedVideoBlob(
         const candidate = numberedFilename(suggestedName, n)
         if (!(await fileExistsInDir(directoryHandle, candidate))) {
           if (await writeToDirectory(directoryHandle, candidate, blob)) {
+            options?.onResolvedName?.(candidate)
             return 'currentFolder'
           }
           break
@@ -103,6 +111,7 @@ export async function saveTrimmedVideoBlob(
 
   if (!hasSavePicker) {
     if (triggerBlobDownload(blob, suggestedName)) {
+      options?.onResolvedName?.(suggestedName)
       return 'download'
     }
     throw new Error('Saving is not supported in this browser.')

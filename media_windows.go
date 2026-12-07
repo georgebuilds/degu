@@ -32,7 +32,7 @@ func startDesktopMediaServer(root string) (string, func()) {
 	token := hex.EncodeToString(tokenBytes[:])
 
 	srv := &http.Server{
-		Handler:           newLoopbackMediaHandler(token, root),
+		Handler:           newLoopbackMediaHandler(token, ln.Addr().String(), root),
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,

@@ -168,41 +168,69 @@ func TestLoopbackMediaHandlerSecurityAndRange(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "clip.mp4"), []byte("0123456789"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := newLoopbackMediaHandler("tok123", root)
+	const expectedHost = "127.0.0.1:43210"
+	h := newLoopbackMediaHandler("tok123", expectedHost, root)
 
-	// Valid token + Range request streams partial content.
+	// Realistic Windows WebView2 request: SPA lives on http://wails.localhost/
+	// and sends Sec-Fetch-Site: cross-site to http://127.0.0.1:<port>.
 	req := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	req.Host = expectedHost
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Referer", "http://wails.localhost/")
 	req.Header.Set("Range", "bytes=2-5")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusPartialContent {
-		t.Fatalf("valid range GET: got %d, want 206", rec.Code)
+		t.Fatalf("valid WebView2 range GET: got %d, want 206; body=%s", rec.Code, rec.Body.String())
 	}
 	body, _ := io.ReadAll(rec.Body)
 	if string(body) != "2345" {
 		t.Errorf("range body = %q, want 2345", string(body))
 	}
 
+	// Foreign Host (DNS rebinding) rejected.
+	reqBadHost := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadHost.Host = "evil.example:43210"
+	recBadHost := httptest.NewRecorder()
+	h.ServeHTTP(recBadHost, reqBadHost)
+	if recBadHost.Code != http.StatusForbidden {
+		t.Errorf("foreign host: got %d, want 403", recBadHost.Code)
+	}
+
+	// Foreign Origin/Referer rejected.
+	reqBadOrigin := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadOrigin.Host = expectedHost
+	reqBadOrigin.Header.Set("Origin", "https://evil.example")
+	recBadOrigin := httptest.NewRecorder()
+	h.ServeHTTP(recBadOrigin, reqBadOrigin)
+	if recBadOrigin.Code != http.StatusForbidden {
+		t.Errorf("foreign origin: got %d, want 403", recBadOrigin.Code)
+	}
+
+	reqBadRef := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadRef.Host = expectedHost
+	reqBadRef.Header.Set("Referer", "https://evil.example/page")
+	recBadRef := httptest.NewRecorder()
+	h.ServeHTTP(recBadRef, reqBadRef)
+	if recBadRef.Code != http.StatusForbidden {
+		t.Errorf("foreign referer: got %d, want 403", recBadRef.Code)
+	}
+
 	// Wrong token rejected.
+	reqBadTok := httptest.NewRequest(http.MethodGet, "/wrong/api/file/clip.mp4", nil)
+	reqBadTok.Host = expectedHost
 	recBad := httptest.NewRecorder()
-	h.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/wrong/api/file/clip.mp4", nil))
+	h.ServeHTTP(recBad, reqBadTok)
 	if recBad.Code != http.StatusNotFound {
 		t.Errorf("wrong token: got %d, want 404", recBad.Code)
 	}
 
 	// DELETE refused on read-only media streamer.
+	reqDel := httptest.NewRequest(http.MethodDelete, "/tok123/api/file/clip.mp4", nil)
+	reqDel.Host = expectedHost
 	recDel := httptest.NewRecorder()
-	h.ServeHTTP(recDel, httptest.NewRequest(http.MethodDelete, "/tok123/api/file/clip.mp4", nil))
+	h.ServeHTTP(recDel, reqDel)
 	if recDel.Code != http.StatusMethodNotAllowed {
 		t.Errorf("DELETE: got %d, want 405", recDel.Code)
-	}
-
-	// Cross-site request refused.
-	reqCross := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
-	reqCross.Header.Set("Sec-Fetch-Site", "cross-site")
-	recCross := httptest.NewRecorder()
-	h.ServeHTTP(recCross, reqCross)
-	if recCross.Code != http.StatusForbidden {
-		t.Errorf("cross-site GET: got %d, want 403", recCross.Code)
 	}
 }

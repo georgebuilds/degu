@@ -94,6 +94,7 @@ export function PreviewModal({
     originalBytes: number
     outputBytes: number
     saveLocation: TrimSaveLocation
+    savedFileName: string
   } | null>(null)
   const trimAbortRef = useRef<AbortController | null>(null)
   const trimBusyRef = useRef(false)
@@ -298,15 +299,18 @@ export function PreviewModal({
             : 'application/octet-stream',
         })
         const suggested = trimmedFilenameSuggestion(fileName)
+        let savedFileName = suggested
         const saveLocation = await saveTrimmedVideoBlob(
           blob,
           suggested,
-          saveDirectoryHandle
+          saveDirectoryHandle,
+          { onResolvedName: name => { savedFileName = name } }
         )
         setTrimReport({
           originalBytes: file.size,
           outputBytes: blob.size,
           saveLocation,
+          savedFileName,
         })
         onTrimExported?.()
       } catch (e) {
@@ -545,11 +549,20 @@ export function PreviewModal({
                           Net disk space won&apos;t shrink until you remove the
                           original (or the copy you don&apos;t need).
                         </p>
+                      ) : trimReport.saveLocation === 'download' ? (
+                        <p class="mt-1 text-zinc-500">
+                          Downloaded as{' '}
+                          <span class="text-zinc-400">
+                            {trimReport.savedFileName}
+                          </span>
+                          . Net disk space won&apos;t shrink until you remove the
+                          original.
+                        </p>
                       ) : (
                         <p class="mt-1 text-zinc-500">
                           New file:{' '}
                           <span class="text-zinc-400">
-                            {trimmedFilenameSuggestion(fileName)}
+                            {trimReport.savedFileName}
                           </span>{' '}
                           in the current folder.
                         </p>

@@ -232,7 +232,13 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 		var errs []error
 		for i := len(done) - 1; i >= 0; i-- {
 			r := done[i]
-			if err := os.Rename(r.to, r.from); err != nil {
+			var err error
+			if filepath.Dir(r.to) == filepath.Dir(r.from) && strings.EqualFold(filepath.Base(r.to), filepath.Base(r.from)) {
+				err = renameCaseOnly(r.to, r.from)
+			} else {
+				err = os.Rename(r.to, r.from)
+			}
+			if err != nil {
 				log.Printf("api: move: compensating rename %q -> %q failed: %v", r.to, r.from, err)
 				errs = append(errs, fmt.Errorf("compensating rename %q -> %q: %w", r.to, r.from, err))
 				failed = append(failed, i)
@@ -362,14 +368,10 @@ func isDirSelfMove(fromAbs, toAbs string, caseInsensitive bool) bool {
 	if !strings.HasSuffix(fromPrefix, sep) {
 		fromPrefix += sep
 	}
-	toWithSep := toAbs
-	if !strings.HasSuffix(toWithSep, sep) {
-		toWithSep += sep
-	}
 	if caseInsensitive {
-		return strings.HasPrefix(strings.ToLower(toWithSep), strings.ToLower(fromPrefix))
+		return strings.HasPrefix(strings.ToLower(toAbs), strings.ToLower(fromPrefix))
 	}
-	return strings.HasPrefix(toWithSep, fromPrefix)
+	return strings.HasPrefix(toAbs, fromPrefix)
 }
 
 // itoa: small int → string without pulling strconv on the hot path.

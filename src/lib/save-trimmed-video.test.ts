@@ -98,9 +98,13 @@ describe('saveTrimmedVideoBlob', () => {
     vi.stubGlobal('window', {})
     try {
       const blob = new Blob(['data'], { type: 'video/mp4' })
-      const result = await saveTrimmedVideoBlob(blob, 'clip.trimmed.mp4', mockDirHandle)
+      let resolvedName = ''
+      const result = await saveTrimmedVideoBlob(blob, 'clip.trimmed.mp4', mockDirHandle, {
+        onResolvedName: name => { resolvedName = name },
+      })
 
       expect(result).toBe('currentFolder')
+      expect(resolvedName).toBe('clip.trimmed-3.mp4')
       expect(mockDirHandle.getFileHandle).toHaveBeenCalledWith('clip.trimmed-3.mp4', { create: true })
       expect(mockWrite).toHaveBeenCalledWith(blob)
       expect(mockClose).toHaveBeenCalled()

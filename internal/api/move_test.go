@@ -457,10 +457,14 @@ func TestMoveUpdatesFaceRegionsForFilesAndFolders(t *testing.T) {
 
 func TestIsDirSelfMoveCaseInsensitive(t *testing.T) {
 	from := filepath.Join("root", "Photos")
+	caseOnly := filepath.Join("root", "photos")
 	intoSameCase := filepath.Join("root", "Photos", "sub")
 	intoDiffCase := filepath.Join("root", "photos", "sub")
 	sibling := filepath.Join("root", "Photos2", "sub")
 
+	if isDirSelfMove(from, caseOnly, true) {
+		t.Error("case-only directory rename Photos -> photos must not be rejected as self-move")
+	}
 	if !isDirSelfMove(from, intoSameCase, false) {
 		t.Error("expected same-case self-move to be detected")
 	}

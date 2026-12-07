@@ -271,6 +271,15 @@ describe('PreviewModal - trim export', () => {
     await waitFor(() => expect(screen.getByText(/Net disk space won/)).toBeTruthy())
   })
 
+  it('reports the download variant message rather than current folder', async () => {
+    loopStore.map.set('clip.mp4', [{ id: 'L1', startSec: 1, endSec: 4 }])
+    trimMocks.saveTrimmedVideoBlob.mockResolvedValue('download')
+    await renderVideo()
+    fireEvent.click(await screen.findByRole('button', { name: 'Export trim' }))
+    await waitFor(() => expect(screen.getByText(/Downloaded as/)).toBeTruthy())
+    expect(screen.queryByText(/in the current folder/)).toBeNull()
+  })
+
   it('surfaces a trim failure as an error message', async () => {
     loopStore.map.set('clip.mp4', [{ id: 'L1', startSec: 1, endSec: 4 }])
     trimMocks.trimVideoStreamCopy.mockRejectedValue(new Error('ffmpeg blew up'))

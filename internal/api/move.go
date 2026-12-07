@@ -10,6 +10,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
 )
 
 type MoveRequest struct {
@@ -21,9 +24,15 @@ type MoveBatchRequest struct {
 	Moves []MoveRequest `json:"moves"`
 }
 
-// MoveHandler renames files inside root and updates the corresponding rows in
-// degu.db (file_tag, last_reviewed, video_loop) in a single transaction so
-// tags follow the rename atomically.
+var (
+	errMoveForbidden  = errors.New("api: move path not allowed")
+	errMoveBadRequest = errors.New("api: invalid move request")
+)
+
+// MoveHandler renames files or folders inside root and updates the
+// corresponding rows in degu.db (file_tag, last_reviewed, video_loop,
+// face_region) in a single transaction so metadata follows the rename
+// atomically.
 //
 // Accepts both /api/move (single rename) and /api/move/batch (multi-rename
 // in one request) — the batch path is what NormalizeFilenames reaches for.
@@ -67,8 +76,10 @@ func MoveHandler(root string, d *sql.DB) http.Handler {
 
 func writeMoveError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrUnsafePath):
+	case errors.Is(err, ErrUnsafePath), errors.Is(err, errMoveForbidden):
 		writeJSONError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errMoveBadRequest):
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		writeJSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, fs.ErrExist):
@@ -78,21 +89,27 @@ func writeMoveError(w http.ResponseWriter, err error) {
 	}
 }
 
+func hasHiddenSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest) error {
-	type resolved struct{ fromAbs, toAbs, fromRel, toRel string }
+	type resolved struct {
+		fromAbs, toAbs, fromRel, toRel string
+		isDir                          bool
+	}
+	rootClean := filepath.Clean(root)
 	plans := make([]resolved, 0, len(moves))
 	seenFrom := make(map[string]struct{}, len(moves))
 	for _, m := range moves {
 		if m.From == "" || m.To == "" {
-			return errors.New("move: from and to required")
+			return fmt.Errorf("%w: from and to required", errMoveBadRequest)
 		}
-		if m.From == m.To {
-			return errors.New("move: from == to: " + m.From)
-		}
-		if _, dup := seenFrom[m.From]; dup {
-			return errors.New("move: duplicate from in batch: " + m.From)
-		}
-		seenFrom[m.From] = struct{}{}
 		fromAbs, err := SafeJoin(root, m.From)
 		if err != nil {
 			return err
@@ -101,7 +118,56 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 		if err != nil {
 			return err
 		}
-		plans = append(plans, resolved{fromAbs, toAbs, m.From, m.To})
+		if fromAbs == rootClean || toAbs == rootClean {
+			return fmt.Errorf("%w: cannot move root", errMoveForbidden)
+		}
+		fromRel, err := RelFromAbs(root, fromAbs)
+		if err != nil {
+			return err
+		}
+		toRel, err := RelFromAbs(root, toAbs)
+		if err != nil {
+			return err
+		}
+		if fromRel == toRel {
+			return fmt.Errorf("%w: from == to: %s", errMoveBadRequest, fromRel)
+		}
+		if _, dup := seenFrom[fromRel]; dup {
+			return fmt.Errorf("%w: duplicate from in batch: %s", errMoveBadRequest, fromRel)
+		}
+		seenFrom[fromRel] = struct{}{}
+
+		fromBase := strings.ToLower(filepath.Base(fromAbs))
+		toBase := strings.ToLower(filepath.Base(toAbs))
+		if isReservedFilename(fromBase) || isReservedFilename(toBase) {
+			return fmt.Errorf("%w: reserved filename", errMoveForbidden)
+		}
+		if hasHiddenSegment(fromRel) || hasHiddenSegment(toRel) {
+			return fmt.Errorf("%w: hidden path", errMoveForbidden)
+		}
+
+		isDir := false
+		info, statErr := os.Lstat(fromAbs)
+		if statErr == nil && info.IsDir() {
+			isDir = true
+			if strings.HasPrefix(toAbs+string(filepath.Separator), fromAbs+string(filepath.Separator)) {
+				return fmt.Errorf("%w: cannot move directory into itself", errMoveBadRequest)
+			}
+		} else if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+			return statErr
+		} else {
+			if !isServableExt(strings.ToLower(filepath.Ext(fromAbs))) || !isServableExt(strings.ToLower(filepath.Ext(toAbs))) {
+				return fmt.Errorf("%w: unsupported extension", errMoveForbidden)
+			}
+		}
+
+		plans = append(plans, resolved{
+			fromAbs: fromAbs,
+			toAbs:   toAbs,
+			fromRel: fromRel,
+			toRel:   toRel,
+			isDir:   isDir,
+		})
 	}
 
 	tx, err := d.BeginTx(ctx, nil)
@@ -110,23 +176,50 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	updateTags, err := tx.PrepareContext(ctx, `UPDATE file_tag SET rel_path = ? WHERE rel_path = ?`)
-	if err != nil {
-		return err
-	}
-	defer updateTags.Close()
-	updateReviewed, err := tx.PrepareContext(ctx, `UPDATE last_reviewed SET rel_path = ? WHERE rel_path = ?`)
-	if err != nil {
-		return err
-	}
-	defer updateReviewed.Close()
-	updateLoops, err := tx.PrepareContext(ctx, `UPDATE video_loop SET rel_path = ? WHERE rel_path = ?`)
-	if err != nil {
-		return err
-	}
-	defer updateLoops.Close()
+	relPathTables := []string{"file_tag", "last_reviewed", "video_loop", "face_region"}
+	exactStmts := make([]*sql.Stmt, len(relPathTables))
+	prefixStmts := make([]*sql.Stmt, len(relPathTables))
+	for i, table := range relPathTables {
+		st, err := tx.PrepareContext(ctx, "UPDATE "+table+" SET rel_path = ? WHERE rel_path = ?")
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		exactStmts[i] = st
 
-	type renamed struct{ from, to, fromRel, toRel string }
+		pst, err := tx.PrepareContext(ctx, "UPDATE "+table+" SET rel_path = ? || substr(rel_path, ?) WHERE rel_path >= ? AND rel_path < ?")
+		if err != nil {
+			return err
+		}
+		defer pst.Close()
+		prefixStmts[i] = pst
+	}
+
+	updateRelPath := func(oldRel, newRel string, isDir bool) error {
+		for _, st := range exactStmts {
+			if _, err := st.ExecContext(ctx, newRel, oldRel); err != nil {
+				return err
+			}
+		}
+		if isDir {
+			oldPrefix := strings.TrimSuffix(oldRel, "/") + "/"
+			newPrefix := strings.TrimSuffix(newRel, "/") + "/"
+			// SQLite substr() is 1-based and counts Unicode characters (runes).
+			cutIdx := utf8.RuneCountInString(oldPrefix) + 1
+			upper := oldPrefix[:len(oldPrefix)-1] + "0"
+			for _, pst := range prefixStmts {
+				if _, err := pst.ExecContext(ctx, newPrefix, cutIdx, oldPrefix, upper); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+
+	type renamed struct {
+		from, to, fromRel, toRel string
+		isDir                    bool
+	}
 	var done []renamed
 	// rollbackRenames reverts the renames in `done` in reverse order. Returns
 	// the indices into `done` whose revert *failed* (i.e. files still on disk
@@ -164,13 +257,7 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 			if _, stayedRenamed := failed[i]; stayedRenamed {
 				continue
 			}
-			if _, err := updateTags.ExecContext(ctx, r.fromRel, r.toRel); err != nil {
-				fixupErrs = append(fixupErrs, err)
-			}
-			if _, err := updateReviewed.ExecContext(ctx, r.fromRel, r.toRel); err != nil {
-				fixupErrs = append(fixupErrs, err)
-			}
-			if _, err := updateLoops.ExecContext(ctx, r.fromRel, r.toRel); err != nil {
+			if err := updateRelPath(r.toRel, r.fromRel, r.isDir); err != nil {
 				fixupErrs = append(fixupErrs, err)
 			}
 		}
@@ -195,14 +282,14 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 		if err := renameNoOverwrite(p.fromAbs, p.toAbs); err != nil {
 			return wrapRollback(err)
 		}
-		done = append(done, renamed{from: p.fromAbs, to: p.toAbs, fromRel: p.fromRel, toRel: p.toRel})
-		if _, err := updateTags.ExecContext(ctx, p.toRel, p.fromRel); err != nil {
-			return wrapRollback(err)
-		}
-		if _, err := updateReviewed.ExecContext(ctx, p.toRel, p.fromRel); err != nil {
-			return wrapRollback(err)
-		}
-		if _, err := updateLoops.ExecContext(ctx, p.toRel, p.fromRel); err != nil {
+		done = append(done, renamed{
+			from:    p.fromAbs,
+			to:      p.toAbs,
+			fromRel: p.fromRel,
+			toRel:   p.toRel,
+			isDir:   p.isDir,
+		})
+		if err := updateRelPath(p.fromRel, p.toRel, p.isDir); err != nil {
 			return wrapRollback(err)
 		}
 	}

@@ -99,3 +99,32 @@ func TestBundleHomeDirPartialBundleReturnsEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleInstanceIDKeyedByCanonicalRoot(t *testing.T) {
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+
+	idA := singleInstanceID(dirA)
+	idB := singleInstanceID(dirB)
+
+	if !strings.HasPrefix(idA, "com.georgebuilds.degu.") {
+		t.Fatalf("unexpected prefix: %q", idA)
+	}
+	if len(strings.TrimPrefix(idA, "com.georgebuilds.degu.")) != 12 {
+		t.Errorf("expected 12-char hex suffix, got %q", idA)
+	}
+	if idA == idB {
+		t.Errorf("distinct roots must produce distinct lock IDs: both %q", idA)
+	}
+	// Trailing slash / uncleaned path resolves to the same ID.
+	if got := singleInstanceID(dirA + string(filepath.Separator) + "."); got != idA {
+		t.Errorf("uncleaned path ID = %q, want %q", got, idA)
+	}
+	// Symlink to the same folder resolves to the same ID.
+	link := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dirA, link); err == nil {
+		if got := singleInstanceID(link); got != idA {
+			t.Errorf("symlink ID = %q, want %q", got, idA)
+		}
+	}
+}

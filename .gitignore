@@ -30,8 +30,9 @@ coverage.out
 # Go binaries
 bin/
 
-# Embedded frontend bundle — populated by `make build`, not tracked.
+# Embedded frontend bundle & local ffmpeg.wasm core — populated by `npm run build:embed`, not tracked.
 internal/server/static/index.html
+internal/server/static/ffmpeg/
 
 # Wails build outputs and auto-generated JS bindings
 build/bin/

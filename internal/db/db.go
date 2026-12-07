@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -33,13 +34,16 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("db: ensure dir %q: %w", dir, err)
 	}
 	path := filepath.Join(dir, DBFilename)
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 
 	q := url.Values{}
 	q.Set("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "foreign_keys(on)")
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "synchronous(normal)")
-	dsn := "file:" + path + "?" + q.Encode()
+	dsn := sqliteFileURI(path, q)
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -57,6 +61,32 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+// sqliteFileURI builds an RFC 8089 / SQLite URI filename for path with query
+// parameters q, properly percent-escaping characters such as '#', '?', and '%'
+// across Unix paths, Windows drive-letter paths (C:\...), and Windows UNC paths
+// (\\server\share\...).
+func sqliteFileURI(path string, q url.Values) string {
+	slashed := strings.ReplaceAll(filepath.ToSlash(path), `\`, "/")
+	u := &url.URL{
+		Scheme:   "file",
+		RawQuery: q.Encode(),
+	}
+	switch {
+	case strings.HasPrefix(slashed, "//"):
+		host, rest, _ := strings.Cut(slashed[2:], "/")
+		u.Host = host
+		u.Path = "/" + rest
+	case strings.HasPrefix(slashed, "/"):
+		u.Path = slashed
+	case len(slashed) >= 2 && slashed[1] == ':' && ((slashed[0] >= 'A' && slashed[0] <= 'Z') || (slashed[0] >= 'a' && slashed[0] <= 'z')):
+		u.Path = "/" + slashed
+	default:
+		u.OmitHost = true
+		u.Path = slashed
+	}
+	return u.String()
 }
 
 // migrate brings the database up to target by stepping through versioned

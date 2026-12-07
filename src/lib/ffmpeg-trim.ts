@@ -1,8 +1,14 @@
-import { FFMPEG_CORE_MT_VERSION, MAX_TRIM_INPUT_BYTES } from './video-trim-scope.ts'
+import {
+  FFMPEG_CORE_MT_SHA256,
+  FFMPEG_CORE_MT_VERSION,
+  MAX_TRIM_INPUT_BYTES,
+  type FFmpegCoreAssetName,
+} from './video-trim-scope.ts'
 import type { FFmpeg, ProgressEventCallback } from '@ffmpeg/ffmpeg'
 import ffmpegClassWorkerEntryUrl from '@ffmpeg/ffmpeg/worker?url&inline'
 
-const CDN_BASE = `https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@${FFMPEG_CORE_MT_VERSION}/dist/esm`
+export const LOCAL_FFMPEG_BASE = '/ffmpeg'
+export const CDN_FFMPEG_BASE = `https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@${FFMPEG_CORE_MT_VERSION}/dist/esm`
 
 let ffmpegInstance: FFmpeg | null = null
 let loadPromise: Promise<FFmpeg> | null = null
@@ -11,6 +17,136 @@ export function terminateFFmpeg(): void {
   ffmpegInstance?.terminate()
   ffmpegInstance = null
   loadPromise = null
+}
+
+function bytesToHex(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf)
+  let out = ''
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i]!.toString(16).padStart(2, '0')
+  }
+  return out
+}
+
+async function verifyAssetDigest(
+  asset: FFmpegCoreAssetName,
+  bytes: ArrayBuffer,
+  sourceLabel: string
+): Promise<void> {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) {
+    throw new Error(
+      `Cannot verify SHA-256 integrity for ${asset} from ${sourceLabel}: WebCrypto subtle API is unavailable.`
+    )
+  }
+  const actual = bytesToHex(await subtle.digest('SHA-256', bytes))
+  const expected = FFMPEG_CORE_MT_SHA256[asset]
+  if (actual !== expected) {
+    throw new Error(
+      `Integrity check failed for ${asset} from ${sourceLabel}: expected SHA-256 ${expected}, got ${actual}.`
+    )
+  }
+}
+
+function canFetchLocalAssets(): boolean {
+  if (typeof location === 'undefined') return true
+  return location.protocol !== 'file:'
+}
+
+async function fetchAssetBlobURL(
+  url: string,
+  mimeType: string,
+  asset: FFmpegCoreAssetName,
+  verifyDigest: boolean,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await fetch(url, { signal })
+  if (!res.ok) {
+    throw new Error(`HTTP ${String(res.status)} fetching ${url}`)
+  }
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase()
+  if (ct.includes('text/html')) {
+    throw new Error(`Unexpected HTML response for ${url}`)
+  }
+  const bytes = await res.arrayBuffer()
+  if (verifyDigest) {
+    await verifyAssetDigest(asset, bytes, url)
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }))
+}
+
+/**
+ * Load `@ffmpeg/core-mt` assets locally from the embedded Go server / Vite dev
+ * server (`/ffmpeg/*`) so desktop and server modes run 100% offline.
+ *
+ * In standalone single-file FSA mode (`dist/index.html` opened without sibling
+ * `/ffmpeg/*` assets, e.g. `file:` or a static single-file host), falls back to
+ * jsDelivr only after verifying each file's cryptographic SHA-256 digest
+ * against `FFMPEG_CORE_MT_SHA256`.
+ */
+export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
+  coreURL: string
+  wasmURL: string
+  workerURL: string
+  source: 'local' | 'cdn-verified'
+}> {
+  const specs: ReadonlyArray<{
+    key: 'coreURL' | 'wasmURL' | 'workerURL'
+    asset: FFmpegCoreAssetName
+    mimeType: string
+  }> = [
+    { key: 'coreURL', asset: 'ffmpeg-core.js', mimeType: 'text/javascript' },
+    { key: 'wasmURL', asset: 'ffmpeg-core.wasm', mimeType: 'application/wasm' },
+    { key: 'workerURL', asset: 'ffmpeg-core.worker.js', mimeType: 'text/javascript' },
+  ]
+
+  if (canFetchLocalAssets()) {
+    const localURLs: string[] = []
+    try {
+      const resolved = await Promise.all(
+        specs.map(async spec => {
+          const url = await fetchAssetBlobURL(
+            `${LOCAL_FFMPEG_BASE}/${spec.asset}`,
+            spec.mimeType,
+            spec.asset,
+            false,
+            signal
+          )
+          localURLs.push(url)
+          return [spec.key, url] as const
+        })
+      )
+      const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL' | 'workerURL', string>
+      return { ...map, source: 'local' }
+    } catch (err) {
+      for (const u of localURLs) URL.revokeObjectURL(u)
+      if (signal?.aborted) throw err
+      // Local `/ffmpeg/*` assets are absent (standalone single-file FSA build).
+      // Fall through to the SHA-256-verified CDN fallback.
+    }
+  }
+
+  const cdnURLs: string[] = []
+  try {
+    const resolved = await Promise.all(
+      specs.map(async spec => {
+        const url = await fetchAssetBlobURL(
+          `${CDN_FFMPEG_BASE}/${spec.asset}`,
+          spec.mimeType,
+          spec.asset,
+          true,
+          signal
+        )
+        cdnURLs.push(url)
+        return [spec.key, url] as const
+      })
+    )
+    const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL' | 'workerURL', string>
+    return { ...map, source: 'cdn-verified' }
+  } catch (err) {
+    for (const u of cdnURLs) URL.revokeObjectURL(u)
+    throw err
+  }
 }
 
 /**
@@ -29,25 +165,16 @@ export async function getLoadedFFmpeg(signal?: AbortSignal): Promise<FFmpeg> {
           import('@ffmpeg/util'),
         ])
         const ffmpeg = new FFmpeg()
-        const classWorkerURL = await toBlobURL(
-          ffmpegClassWorkerEntryUrl,
-          'text/javascript'
-        )
+        const [classWorkerURL, coreAssets] = await Promise.all([
+          toBlobURL(ffmpegClassWorkerEntryUrl, 'text/javascript'),
+          loadFFmpegCoreAssetURLs(signal),
+        ])
         await ffmpeg.load(
           {
             classWorkerURL,
-            coreURL: await toBlobURL(
-              `${CDN_BASE}/ffmpeg-core.js`,
-              'text/javascript'
-            ),
-            wasmURL: await toBlobURL(
-              `${CDN_BASE}/ffmpeg-core.wasm`,
-              'application/wasm'
-            ),
-            workerURL: await toBlobURL(
-              `${CDN_BASE}/ffmpeg-core.worker.js`,
-              'text/javascript'
-            ),
+            coreURL: coreAssets.coreURL,
+            wasmURL: coreAssets.wasmURL,
+            workerURL: coreAssets.workerURL,
           },
           { signal }
         )

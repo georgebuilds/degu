@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MAX_TRIM_INPUT_BYTES } from './video-trim-scope.ts'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  FFMPEG_CORE_MT_SHA256,
+  MAX_TRIM_INPUT_BYTES,
+  type FFmpegCoreAssetName,
+} from './video-trim-scope.ts'
 
 // ─── Mock: Vite ?url&inline import (no real worker URL in Node) ───────────────
 vi.mock('@ffmpeg/ffmpeg/worker?url&inline', () => ({
@@ -54,6 +58,9 @@ vi.mock('@ffmpeg/ffmpeg', () => {
 
 // Import under test *after* mocks are registered.
 import {
+  CDN_FFMPEG_BASE,
+  LOCAL_FFMPEG_BASE,
+  loadFFmpegCoreAssetURLs,
   trimVideoStreamCopy,
   terminateFFmpeg,
   type TrimProgress,
@@ -66,9 +73,38 @@ function makeFile(name: string, sizeBytes: number, type = 'video/mp4'): File {
   return new File([buf], name, { type })
 }
 
+const mockFetch = vi.fn<typeof fetch>()
+const originalFetch = globalThis.fetch
+const originalCreateObjectURL = URL.createObjectURL
+const originalRevokeObjectURL = URL.revokeObjectURL
+let blobSeq = 0
+
+function makeAssetResponse(body: Uint8Array, contentType: string, status = 200): Response {
+  const copy = new Uint8Array(body.byteLength)
+  copy.set(body)
+  return new Response(copy, {
+    status,
+    headers: { 'Content-Type': contentType },
+  })
+}
+
 beforeEach(() => {
   // Reset every mock call history and restore defaults.
   vi.clearAllMocks()
+  blobSeq = 0
+
+  // Default fetch mock serves local `/ffmpeg/*` assets cleanly offline.
+  mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith(`${LOCAL_FFMPEG_BASE}/`)) {
+      const ct = url.endsWith('.wasm') ? 'application/wasm' : 'text/javascript'
+      return makeAssetResponse(new Uint8Array([1, 2, 3]), ct)
+    }
+    return new Response('not found', { status: 404 })
+  })
+  globalThis.fetch = mockFetch
+  URL.createObjectURL = vi.fn(() => `blob:mock-${String(++blobSeq)}`)
+  URL.revokeObjectURL = vi.fn()
 
   // Re-wire load to flip loaded=true on the shared instance.
   mockFFmpegInstance.load.mockImplementation(async () => {
@@ -83,6 +119,13 @@ beforeEach(() => {
 
   // Each test starts with a fresh singleton by calling terminateFFmpeg().
   terminateFFmpeg()
+})
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  URL.createObjectURL = originalCreateObjectURL
+  URL.revokeObjectURL = originalRevokeObjectURL
+  vi.unstubAllGlobals()
 })
 
 // ─── trimVideoStreamCopy ──────────────────────────────────────────────────────
@@ -312,5 +355,102 @@ describe('terminateFFmpeg', () => {
 
     await trimVideoStreamCopy({ file, startSec: 0, endSec: 5 })
     expect(mockFFmpegInstance.load.mock.calls.length).toBe(loadCallsAfterFirst + 1)
+  })
+})
+
+// ─── offline local loading & SRI-verified CDN fallback ────────────────────────
+
+describe('loadFFmpegCoreAssetURLs', () => {
+  it('loads @ffmpeg/core-mt locally from /ffmpeg/* without calling jsDelivr', async () => {
+    const result = await loadFFmpegCoreAssetURLs()
+    expect(result.source).toBe('local')
+    expect(result.coreURL).toMatch(/^blob:/)
+    expect(result.wasmURL).toMatch(/^blob:/)
+    expect(result.workerURL).toMatch(/^blob:/)
+
+    const fetchedURLs = mockFetch.mock.calls.map(c => String(c[0]))
+    expect(fetchedURLs).toEqual([
+      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.js`,
+      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.wasm`,
+      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.worker.js`,
+    ])
+    expect(fetchedURLs.some(u => u.includes('cdn.jsdelivr.net'))).toBe(false)
+  })
+
+  it('falls back to SHA-256-verified CDN assets when local /ffmpeg/* is absent (FSA mode)', async () => {
+    const hexToBuffer = (hex: string): ArrayBuffer => {
+      const out = new Uint8Array(hex.length / 2)
+      for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+      }
+      return out.buffer
+    }
+
+    const assetPayloads: Record<FFmpegCoreAssetName, Uint8Array> = {
+      'ffmpeg-core.js': new Uint8Array([10]),
+      'ffmpeg-core.wasm': new Uint8Array([20]),
+      'ffmpeg-core.worker.js': new Uint8Array([30]),
+    }
+
+    const digestSpy = vi
+      .spyOn(globalThis.crypto.subtle, 'digest')
+      .mockImplementation(async (_algo, data) => {
+        const bytes = new Uint8Array(data as ArrayBuffer)
+        if (bytes[0] === 10) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.js'])
+        if (bytes[0] === 20) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.wasm'])
+        if (bytes[0] === 30) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.worker.js'])
+        return new Uint8Array(32).buffer
+      })
+
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(`${LOCAL_FFMPEG_BASE}/`)) {
+        return new Response('not found', { status: 404 })
+      }
+      if (url.startsWith(`${CDN_FFMPEG_BASE}/`)) {
+        const asset = url.slice(`${CDN_FFMPEG_BASE}/`.length) as FFmpegCoreAssetName
+        const ct = asset.endsWith('.wasm') ? 'application/wasm' : 'text/javascript'
+        return makeAssetResponse(assetPayloads[asset], ct)
+      }
+      return new Response('not found', { status: 404 })
+    })
+
+    try {
+      const result = await loadFFmpegCoreAssetURLs()
+      expect(result.source).toBe('cdn-verified')
+      expect(result.coreURL).toMatch(/^blob:/)
+      expect(result.wasmURL).toMatch(/^blob:/)
+      expect(result.workerURL).toMatch(/^blob:/)
+      expect(digestSpy).toHaveBeenCalledTimes(3)
+    } finally {
+      digestSpy.mockRestore()
+    }
+  })
+
+  it('rejects tampered CDN bytes that fail SHA-256 integrity verification', async () => {
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(`${LOCAL_FFMPEG_BASE}/`)) {
+        return new Response('<html>SPA fallback</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        })
+      }
+      return makeAssetResponse(new TextEncoder().encode('alert("pwned")'), 'text/javascript')
+    })
+
+    await expect(loadFFmpegCoreAssetURLs()).rejects.toThrow(/Integrity check failed/i)
+    expect(mockFFmpegInstance.load).not.toHaveBeenCalled()
+  })
+
+  it('skips local fetch on file: protocol and verifies CDN digests', async () => {
+    vi.stubGlobal('location', { protocol: 'file:' })
+    mockFetch.mockImplementation(async () =>
+      makeAssetResponse(new Uint8Array([0xde, 0xad]), 'text/javascript')
+    )
+
+    await expect(loadFFmpegCoreAssetURLs()).rejects.toThrow(/Integrity check failed/i)
+    const fetchedURLs = mockFetch.mock.calls.map(c => String(c[0]))
+    expect(fetchedURLs.every(u => u.startsWith(`${CDN_FFMPEG_BASE}/`))).toBe(true)
   })
 })

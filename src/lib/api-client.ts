@@ -31,6 +31,23 @@ export type StatsResponse = {
 export type InfoResponse = {
   version: string
   root: string
+  /** Optional loopback base URL (e.g. Windows Wails media streamer) for direct `/api/file/` streaming. */
+  mediaBaseUrl?: string
+}
+
+let mediaBaseURL = ''
+
+/** Configure an optional loopback origin/prefix for direct media streaming (`<img>`/`<video>`). */
+export function setMediaBaseURL(base: string | null | undefined): void {
+  if (typeof base !== 'string' || base.trim() === '') {
+    mediaBaseURL = ''
+    return
+  }
+  mediaBaseURL = base.replace(/\/+$/, '')
+}
+
+export function getMediaBaseURL(): string {
+  return mediaBaseURL
 }
 
 export type CheckUpdateResponse = {

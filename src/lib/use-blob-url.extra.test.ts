@@ -2,6 +2,7 @@
 import { render, cleanup, waitFor } from '@testing-library/preact'
 import { h } from 'preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setMediaBaseURL } from './api-client'
 import { useFileBlobURL } from './use-blob-url'
 
 let lastState: { url: string | null; error: string | null } = {
@@ -25,6 +26,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  setMediaBaseURL(null)
   vi.unstubAllGlobals()
 })
 
@@ -66,6 +68,35 @@ describe('useFileBlobURL error path', () => {
     await waitFor(() => {
       expect(lastState.url).toBe('blob:fake-url')
     })
+    expect(lastState.error).toBeNull()
+  })
+
+  it('streams directly via handle.url() without calling getFile() for HTTP handles', () => {
+    const getFile = vi.fn(async () => new Blob(['x']))
+    const handle = {
+      getFile,
+      url: () => '/api/file/videos/clip.mp4',
+      lastModified: 1700000000000,
+      size: 4096,
+    } as unknown as FileSystemFileHandle
+
+    render(h(Probe, { handle }))
+    expect(lastState.url).toBe('/api/file/videos/clip.mp4?v=1700000000000-4096')
+    expect(lastState.error).toBeNull()
+    expect(getFile).not.toHaveBeenCalled()
+  })
+
+  it('prefixes handle.url() with mediaBaseURL when configured', () => {
+    setMediaBaseURL('http://127.0.0.1:54321/tok123/')
+    const handle = {
+      getFile: vi.fn(),
+      url: () => '/api/file/videos/clip.mp4',
+      lastModified: 100,
+      size: 200,
+    } as unknown as FileSystemFileHandle
+
+    render(h(Probe, { handle }))
+    expect(lastState.url).toBe('http://127.0.0.1:54321/tok123/api/file/videos/clip.mp4?v=100-200')
     expect(lastState.error).toBeNull()
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { getMediaBaseURL } from './api-client'
 
 export type BlobURLState = {
   /** URL to use as src; null while loading or on error. */
@@ -7,16 +8,53 @@ export type BlobURLState = {
   error: string | null
 }
 
+type DirectURLHandle = FileSystemFileHandle & {
+  url?: () => string
+  lastModified?: number
+  size?: number
+}
+
+function resolveDirectMediaURL(handle: FileSystemFileHandle): string | null {
+  const maybe = handle as DirectURLHandle
+  if (typeof maybe.url !== 'function') return null
+  const raw = maybe.url()
+  if (!raw) return null
+  const mediaBase = getMediaBaseURL()
+  const base = raw.startsWith('/') && mediaBase ? `${mediaBase}${raw}` : raw
+  const mtime = typeof maybe.lastModified === 'number' ? maybe.lastModified : 0
+  const size = typeof maybe.size === 'number' ? maybe.size : 0
+  if (mtime > 0 || size > 0) {
+    const sep = base.includes('?') ? '&' : '?'
+    return `${base}${sep}v=${mtime}-${size}`
+  }
+  return base
+}
+
 /**
- * Loads a Blob URL for `handle` and revokes it on unmount or handle change.
- * Returns `{ url: null, error: null }` while loading, `{ url, error: null }`
- * on success, and `{ url: null, error: <message> }` if the file could not be
- * read (deleted, moved, permission revoked, etc).
+ * Loads a playable URL for `handle`.
+ *
+ * When `handle` exposes a direct HTTP media URL (`HttpFileHandle`), returns
+ * that URL immediately so `<img>` and `<video>` stream directly with HTTP
+ * Range support instead of buffering entire files into renderer Blobs.
+ *
+ * Otherwise (FSA `FileSystemFileHandle`), loads a Blob URL via `getFile()` and
+ * revokes it on unmount or handle change.
  */
 export function useFileBlobURL(handle: FileSystemFileHandle): BlobURLState {
-  const [state, setState] = useState<BlobURLState>({ url: null, error: null })
+  const directUrl = resolveDirectMediaURL(handle)
+  const [state, setState] = useState<BlobURLState>(() =>
+    directUrl ? { url: directUrl, error: null } : { url: null, error: null }
+  )
   const urlRef = useRef<string | null>(null)
   useEffect(() => {
+    if (directUrl) {
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current)
+        urlRef.current = null
+      }
+      setState({ url: directUrl, error: null })
+      return
+    }
     let cancelled = false
     setState({ url: null, error: null })
     void (async () => {
@@ -40,6 +78,6 @@ export function useFileBlobURL(handle: FileSystemFileHandle): BlobURLState {
         urlRef.current = null
       }
     }
-  }, [handle])
-  return state
+  }, [handle, directUrl])
+  return directUrl ? { url: directUrl, error: null } : state
 }

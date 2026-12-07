@@ -26,6 +26,7 @@ import { NewTagQuickAddDialog } from './NewTagQuickAddDialog.tsx'
 import { useRecentTags } from '../lib/use-recent-tags.ts'
 import { useFocusTrap } from '../lib/use-focus-trap.ts'
 import { useFileBlobURL } from '../lib/use-blob-url.ts'
+import { generateUUID } from '../lib/uuid.ts'
 import { useModalEscape } from './use-modal-stack.ts'
 import { FaceOverlay } from './FaceOverlay.tsx'
 
@@ -202,7 +203,7 @@ export function PreviewModal({
       b = Math.min(b, d)
     }
     if (b - a < VIDEO_AB_LOOP_EPS) return
-    const id = crypto.randomUUID()
+    const id = generateUUID()
     persistLoops([...loops, { id, startSec: a, endSec: b }])
     setDraftStart(null)
     setDraftEnd(null)

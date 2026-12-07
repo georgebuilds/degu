@@ -12,6 +12,7 @@
  * normalisation the FSA driver uses on disk.
  */
 
+import { setMediaBaseURL } from './api-client'
 import { HttpDirectoryHandle } from './http-handles'
 import { parseIndexPayload, type TimestampMap, type VideoLoop } from './index-json'
 import type {
@@ -60,12 +61,13 @@ export class HttpDriver implements StorageDriver {
         signal: t.signal,
       })
       if (!r.ok) return null
-      const info = (await r.json()) as { root?: unknown }
+      const info = (await r.json()) as { root?: unknown; mediaBaseUrl?: unknown }
       const root = info.root
       if (typeof root !== 'string') {
         throw new Error(`GET ${INFO_API}: invalid response shape (root not a string)`)
       }
-      const name = root.split('/').filter(Boolean).pop() ?? root ?? 'root'
+      setMediaBaseURL(typeof info.mediaBaseUrl === 'string' ? info.mediaBaseUrl : null)
+      const name = root.split(/[/\\]/).filter(Boolean).pop() ?? root ?? 'root'
       return new HttpDriver(name)
     } catch {
       return null

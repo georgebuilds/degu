@@ -1,8 +1,12 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -126,5 +130,107 @@ func TestSingleInstanceIDKeyedByCanonicalRoot(t *testing.T) {
 		if got := singleInstanceID(link); got != idA {
 			t.Errorf("symlink ID = %q, want %q", got, idA)
 		}
+	}
+}
+
+func TestSingleInstanceIDWindowsCaseInsensitive(t *testing.T) {
+	a := singleInstanceIDForOS(`\\NAS\Photos`, "windows")
+	b := singleInstanceIDForOS(`\\nas\photos`, "windows")
+	if a != b {
+		t.Errorf("Windows singleInstanceID should be case-insensitive: %q != %q", a, b)
+	}
+}
+
+func TestFilterDesktopArgsDarwinPSN(t *testing.T) {
+	in := []string{"-psn_0_123456", "/Users/me/Photos"}
+	gotDarwin := filterDesktopArgs(in, "darwin")
+	wantDarwin := []string{"/Users/me/Photos"}
+	if !reflect.DeepEqual(gotDarwin, wantDarwin) {
+		t.Errorf("filterDesktopArgs(darwin) = %v, want %v", gotDarwin, wantDarwin)
+	}
+	gotLinux := filterDesktopArgs(in, "linux")
+	if !reflect.DeepEqual(gotLinux, in) {
+		t.Errorf("filterDesktopArgs(linux) = %v, want %v", gotLinux, in)
+	}
+}
+
+func TestIsTranslocatedPath(t *testing.T) {
+	if !isTranslocatedPath("/private/var/folders/xx/yy/T/AppTranslocation/ABC-123/d/degu.app/Contents/MacOS/degu") {
+		t.Error("expected AppTranslocation path to be detected")
+	}
+	if isTranslocatedPath("/Users/me/Photos/degu.app/Contents/MacOS/degu") {
+		t.Error("normal bundle path must not be flagged as translocated")
+	}
+}
+
+func TestLoopbackMediaHandlerSecurityAndRange(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "clip.mp4"), []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const expectedHost = "127.0.0.1:43210"
+	h := newLoopbackMediaHandler("tok123", expectedHost, root)
+
+	// Realistic Windows WebView2 request: SPA lives on http://wails.localhost/
+	// and sends Sec-Fetch-Site: cross-site to http://127.0.0.1:<port>.
+	req := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	req.Host = expectedHost
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Referer", "http://wails.localhost/")
+	req.Header.Set("Range", "bytes=2-5")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPartialContent {
+		t.Fatalf("valid WebView2 range GET: got %d, want 206; body=%s", rec.Code, rec.Body.String())
+	}
+	body, _ := io.ReadAll(rec.Body)
+	if string(body) != "2345" {
+		t.Errorf("range body = %q, want 2345", string(body))
+	}
+
+	// Foreign Host (DNS rebinding) rejected.
+	reqBadHost := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadHost.Host = "evil.example:43210"
+	recBadHost := httptest.NewRecorder()
+	h.ServeHTTP(recBadHost, reqBadHost)
+	if recBadHost.Code != http.StatusForbidden {
+		t.Errorf("foreign host: got %d, want 403", recBadHost.Code)
+	}
+
+	// Foreign Origin/Referer rejected.
+	reqBadOrigin := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadOrigin.Host = expectedHost
+	reqBadOrigin.Header.Set("Origin", "https://evil.example")
+	recBadOrigin := httptest.NewRecorder()
+	h.ServeHTTP(recBadOrigin, reqBadOrigin)
+	if recBadOrigin.Code != http.StatusForbidden {
+		t.Errorf("foreign origin: got %d, want 403", recBadOrigin.Code)
+	}
+
+	reqBadRef := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
+	reqBadRef.Host = expectedHost
+	reqBadRef.Header.Set("Referer", "https://evil.example/page")
+	recBadRef := httptest.NewRecorder()
+	h.ServeHTTP(recBadRef, reqBadRef)
+	if recBadRef.Code != http.StatusForbidden {
+		t.Errorf("foreign referer: got %d, want 403", recBadRef.Code)
+	}
+
+	// Wrong token rejected.
+	reqBadTok := httptest.NewRequest(http.MethodGet, "/wrong/api/file/clip.mp4", nil)
+	reqBadTok.Host = expectedHost
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBadTok)
+	if recBad.Code != http.StatusNotFound {
+		t.Errorf("wrong token: got %d, want 404", recBad.Code)
+	}
+
+	// DELETE refused on read-only media streamer.
+	reqDel := httptest.NewRequest(http.MethodDelete, "/tok123/api/file/clip.mp4", nil)
+	reqDel.Host = expectedHost
+	recDel := httptest.NewRecorder()
+	h.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusMethodNotAllowed {
+		t.Errorf("DELETE: got %d, want 405", recDel.Code)
 	}
 }

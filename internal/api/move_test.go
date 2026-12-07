@@ -454,3 +454,46 @@ func TestMoveUpdatesFaceRegionsForFilesAndFolders(t *testing.T) {
 		t.Errorf("sibling folder tags altered: got %v", state.Tags)
 	}
 }
+
+func TestIsDirSelfMoveCaseInsensitive(t *testing.T) {
+	from := filepath.Join("root", "Photos")
+	caseOnly := filepath.Join("root", "photos")
+	intoSameCase := filepath.Join("root", "Photos", "sub")
+	intoDiffCase := filepath.Join("root", "photos", "sub")
+	sibling := filepath.Join("root", "Photos2", "sub")
+
+	if isDirSelfMove(from, caseOnly, true) {
+		t.Error("case-only directory rename Photos -> photos must not be rejected as self-move")
+	}
+	if !isDirSelfMove(from, intoSameCase, false) {
+		t.Error("expected same-case self-move to be detected")
+	}
+	if isDirSelfMove(from, intoDiffCase, false) {
+		t.Error("case-sensitive check should treat Photos vs photos as distinct")
+	}
+	if !isDirSelfMove(from, intoDiffCase, true) {
+		t.Error("case-insensitive check should reject Photos -> photos/sub")
+	}
+	if isDirSelfMove(from, sibling, true) {
+		t.Error("sibling prefix Photos2 should not be treated as self-move")
+	}
+}
+
+func TestRenameCaseOnlyTwoStep(t *testing.T) {
+	dir := t.TempDir()
+	from := filepath.Join(dir, "IMG_001.JPG")
+	to := filepath.Join(dir, "img_001.jpg")
+	if err := os.WriteFile(from, []byte("jpeg-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameCaseOnly(from, to); err != nil {
+		t.Fatalf("renameCaseOnly: %v", err)
+	}
+	got, err := os.ReadFile(to)
+	if err != nil {
+		t.Fatalf("read renamed target: %v", err)
+	}
+	if string(got) != "jpeg-bytes" {
+		t.Errorf("content mismatch: got %q", got)
+	}
+}

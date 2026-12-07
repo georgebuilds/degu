@@ -1,6 +1,6 @@
 import {
-  FFMPEG_CORE_MT_SHA256,
-  FFMPEG_CORE_MT_VERSION,
+  FFMPEG_CORE_SHA256,
+  FFMPEG_CORE_VERSION,
   MAX_TRIM_INPUT_BYTES,
   type FFmpegCoreAssetName,
 } from './video-trim-scope.ts'
@@ -8,7 +8,7 @@ import type { FFmpeg, ProgressEventCallback } from '@ffmpeg/ffmpeg'
 import ffmpegClassWorkerEntryUrl from '@ffmpeg/ffmpeg/worker?url&inline'
 
 export const LOCAL_FFMPEG_BASE = '/ffmpeg'
-export const CDN_FFMPEG_BASE = `https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@${FFMPEG_CORE_MT_VERSION}/dist/esm`
+export const CDN_FFMPEG_BASE = `https://cdn.jsdelivr.net/npm/@ffmpeg/core@${FFMPEG_CORE_VERSION}/dist/esm`
 
 let ffmpegInstance: FFmpeg | null = null
 let loadPromise: Promise<FFmpeg> | null = null
@@ -40,7 +40,7 @@ async function verifyAssetDigest(
     )
   }
   const actual = bytesToHex(await subtle.digest('SHA-256', bytes))
-  const expected = FFMPEG_CORE_MT_SHA256[asset]
+  const expected = FFMPEG_CORE_SHA256[asset]
   if (actual !== expected) {
     throw new Error(
       `Integrity check failed for ${asset} from ${sourceLabel}: expected SHA-256 ${expected}, got ${actual}.`
@@ -76,28 +76,27 @@ async function fetchAssetBlobURL(
 }
 
 /**
- * Load `@ffmpeg/core-mt` assets locally from the embedded Go server / Vite dev
- * server (`/ffmpeg/*`) so desktop and server modes run 100% offline.
+ * Load single-threaded `@ffmpeg/core` assets locally from the embedded Go
+ * server / Vite dev server (`/ffmpeg/*`) so desktop and server modes run 100%
+ * offline without requiring `SharedArrayBuffer` or cross-origin isolation.
  *
  * In standalone single-file FSA mode (`dist/index.html` opened without sibling
  * `/ffmpeg/*` assets, e.g. `file:` or a static single-file host), falls back to
  * jsDelivr only after verifying each file's cryptographic SHA-256 digest
- * against `FFMPEG_CORE_MT_SHA256`.
+ * against `FFMPEG_CORE_SHA256`.
  */
 export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
   coreURL: string
   wasmURL: string
-  workerURL: string
   source: 'local' | 'cdn-verified'
 }> {
   const specs: ReadonlyArray<{
-    key: 'coreURL' | 'wasmURL' | 'workerURL'
+    key: 'coreURL' | 'wasmURL'
     asset: FFmpegCoreAssetName
     mimeType: string
   }> = [
     { key: 'coreURL', asset: 'ffmpeg-core.js', mimeType: 'text/javascript' },
     { key: 'wasmURL', asset: 'ffmpeg-core.wasm', mimeType: 'application/wasm' },
-    { key: 'workerURL', asset: 'ffmpeg-core.worker.js', mimeType: 'text/javascript' },
   ]
 
   if (canFetchLocalAssets()) {
@@ -116,7 +115,7 @@ export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
           return [spec.key, url] as const
         })
       )
-      const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL' | 'workerURL', string>
+      const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL', string>
       return { ...map, source: 'local' }
     } catch (err) {
       for (const u of localURLs) URL.revokeObjectURL(u)
@@ -141,7 +140,7 @@ export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
         return [spec.key, url] as const
       })
     )
-    const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL' | 'workerURL', string>
+    const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL', string>
     return { ...map, source: 'cdn-verified' }
   } catch (err) {
     for (const u of cdnURLs) URL.revokeObjectURL(u)
@@ -174,7 +173,6 @@ export async function getLoadedFFmpeg(signal?: AbortSignal): Promise<FFmpeg> {
             classWorkerURL,
             coreURL: coreAssets.coreURL,
             wasmURL: coreAssets.wasmURL,
-            workerURL: coreAssets.workerURL,
           },
           { signal }
         )

@@ -14,6 +14,7 @@ import {
   recordTagApplied,
 } from '../lib/recent-tags'
 import { useRecentTags } from '../lib/use-recent-tags'
+import { isWailsDesktop } from '../lib/desktop-runtime'
 import { buildMoreQuickAddTagsMulti } from '../lib/more-quick-add-tags.ts'
 import { MoreTagsQuickAddDropdown } from './MoreTagsQuickAddDropdown'
 import { getPreviewKind } from '../lib/preview'
@@ -1745,7 +1746,7 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
               >
                 Edit tags…
               </button>
-              {contextMenu.targetKeys.length === 1 ? (
+              {contextMenu.targetKeys.length === 1 && !isWailsDesktop() ? (
                 <button
                   type="button"
                   class="block w-full px-3 py-2 text-left text-sm text-zinc-200 hover:bg-zinc-800"

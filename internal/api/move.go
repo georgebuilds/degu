@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 )
@@ -150,7 +153,7 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 		info, statErr := os.Lstat(fromAbs)
 		if statErr == nil && info.IsDir() {
 			isDir = true
-			if strings.HasPrefix(toAbs+string(filepath.Separator), fromAbs+string(filepath.Separator)) {
+			if isDirSelfMove(fromAbs, toAbs, runtime.GOOS == "windows") {
 				return fmt.Errorf("%w: cannot move directory into itself", errMoveBadRequest)
 			}
 		} else if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
@@ -229,7 +232,13 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 		var errs []error
 		for i := len(done) - 1; i >= 0; i-- {
 			r := done[i]
-			if err := os.Rename(r.to, r.from); err != nil {
+			var err error
+			if filepath.Dir(r.to) == filepath.Dir(r.from) && strings.EqualFold(filepath.Base(r.to), filepath.Base(r.from)) {
+				err = renameCaseOnly(r.to, r.from)
+			} else {
+				err = os.Rename(r.to, r.from)
+			}
+			if err != nil {
 				log.Printf("api: move: compensating rename %q -> %q failed: %v", r.to, r.from, err)
 				errs = append(errs, fmt.Errorf("compensating rename %q -> %q: %w", r.to, r.from, err))
 				failed = append(failed, i)
@@ -304,13 +313,65 @@ func applyMoves(ctx context.Context, root string, d *sql.DB, moves []MoveRequest
 // destination. There is a tiny TOCTOU window between the lstat and rename;
 // the goal here is to close the much larger window where os.Rename silently
 // overwrites on Unix.
+//
+// Case-only renames on case-insensitive filesystems (macOS APFS, Windows NTFS,
+// exFAT, SMB) resolve os.Lstat(to) to the source file itself; those are
+// performed via a two-step temporary sibling rename so the casing update sticks.
 func renameNoOverwrite(from, to string) error {
-	if _, err := os.Lstat(to); err == nil {
-		return fmt.Errorf("%w: %s", fs.ErrExist, to)
+	fromInfo, err := os.Lstat(from)
+	if err != nil {
+		return err
+	}
+	if toInfo, err := os.Lstat(to); err == nil {
+		if !os.SameFile(fromInfo, toInfo) ||
+			filepath.Dir(from) != filepath.Dir(to) ||
+			!strings.EqualFold(filepath.Base(from), filepath.Base(to)) {
+			return fmt.Errorf("%w: %s", fs.ErrExist, to)
+		}
+		return renameCaseOnly(from, to)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return os.Rename(from, to)
+}
+
+func renameCaseOnly(from, to string) error {
+	dir := filepath.Dir(from)
+	var tmp string
+	for i := 0; i < 16; i++ {
+		var buf [8]byte
+		if _, err := rand.Read(buf[:]); err != nil {
+			return err
+		}
+		candidate := filepath.Join(dir, ".degu-case-"+hex.EncodeToString(buf[:]))
+		if _, err := os.Lstat(candidate); errors.Is(err, fs.ErrNotExist) {
+			tmp = candidate
+			break
+		}
+	}
+	if tmp == "" {
+		return fmt.Errorf("could not allocate temporary name for case-only rename")
+	}
+	if err := os.Rename(from, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, to); err != nil {
+		_ = os.Rename(tmp, from)
+		return err
+	}
+	return nil
+}
+
+func isDirSelfMove(fromAbs, toAbs string, caseInsensitive bool) bool {
+	sep := string(filepath.Separator)
+	fromPrefix := fromAbs
+	if !strings.HasSuffix(fromPrefix, sep) {
+		fromPrefix += sep
+	}
+	if caseInsensitive {
+		return strings.HasPrefix(strings.ToLower(toAbs), strings.ToLower(fromPrefix))
+	}
+	return strings.HasPrefix(toAbs, fromPrefix)
 }
 
 // itoa: small int → string without pulling strconv on the hot path.

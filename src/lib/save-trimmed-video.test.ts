@@ -77,4 +77,39 @@ describe('saveTrimmedVideoBlob', () => {
 
     vi.unstubAllGlobals()
   })
+
+  it('auto-numbers a non-colliding sibling filename when target exists and showSaveFilePicker is unavailable', async () => {
+    const existing = new Set(['clip.trimmed.mp4', 'clip.trimmed-2.mp4'])
+    const mockClose = vi.fn()
+    const mockWrite = vi.fn()
+    const mockFileHandle = {
+      createWritable: vi.fn().mockResolvedValue({ write: mockWrite, close: mockClose }),
+    }
+    const mockDirHandle = {
+      getFileHandle: vi.fn().mockImplementation((name: string, options?: { create?: boolean }) => {
+        if (options?.create === false) {
+          if (existing.has(name)) return Promise.resolve({} as FileSystemFileHandle)
+          return Promise.reject(new DOMException('Not found', 'NotFoundError'))
+        }
+        return Promise.resolve(mockFileHandle)
+      }),
+    } as unknown as FileSystemDirectoryHandle
+
+    vi.stubGlobal('window', {})
+    try {
+      const blob = new Blob(['data'], { type: 'video/mp4' })
+      let resolvedName = ''
+      const result = await saveTrimmedVideoBlob(blob, 'clip.trimmed.mp4', mockDirHandle, {
+        onResolvedName: name => { resolvedName = name },
+      })
+
+      expect(result).toBe('currentFolder')
+      expect(resolvedName).toBe('clip.trimmed-3.mp4')
+      expect(mockDirHandle.getFileHandle).toHaveBeenCalledWith('clip.trimmed-3.mp4', { create: true })
+      expect(mockWrite).toHaveBeenCalledWith(blob)
+      expect(mockClose).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

@@ -52,20 +52,15 @@ type legacyImportEvent struct {
 // event is sent before the connection closes.
 func LegacyIndexImportHandler(root string, d *sql.DB) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			// All real net/http ResponseWriters implement Flusher; if we ever
-			// land behind a middleware that doesn't, fail fast rather than
-			// silently buffering the whole stream.
-			WriteJSONError(w, http.StatusInternalServerError, "streaming unsupported")
-			return
-		}
+		flusher, _ := w.(http.Flusher)
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
-		flusher.Flush()
+		if flusher != nil {
+			flusher.Flush()
+		}
 
 		send := func(ev legacyImportEvent) {
 			payload, err := json.Marshal(ev)
@@ -73,7 +68,9 @@ func LegacyIndexImportHandler(root string, d *sql.DB) http.Handler {
 				return
 			}
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
-			flusher.Flush()
+			if flusher != nil {
+				flusher.Flush()
+			}
 		}
 
 		res, err := db.ImportLegacyIndex(r.Context(), d, root, func(p db.ImportProgress) {

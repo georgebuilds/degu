@@ -227,4 +227,27 @@ describe('Sidebar', () => {
     })
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
+
+  it('routes external Download links through Wails BrowserOpenURL in desktop mode', async () => {
+    const BrowserOpenURL = vi.fn()
+    ;(window as Window & { runtime?: unknown }).runtime = { BrowserOpenURL }
+    try {
+      mockApi.checkForUpdate.mockResolvedValue({
+        current: '0.3.6',
+        latest: '0.3.7',
+        updateAvailable: true,
+        canSelfUpdate: false,
+        assetUrl: 'https://github.com/georgebuilds/degu/releases/download/v0.3.7/degu-v0.3.7-darwin-arm64.zip',
+      })
+      render(<Sidebar {...baseProps()} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+      const link = await screen.findByRole('link', { name: 'Download' })
+      fireEvent.click(link)
+      expect(BrowserOpenURL).toHaveBeenCalledWith(
+        'https://github.com/georgebuilds/degu/releases/download/v0.3.7/degu-v0.3.7-darwin-arm64.zip'
+      )
+    } finally {
+      delete (window as Window & { runtime?: unknown }).runtime
+    }
+  })
 })

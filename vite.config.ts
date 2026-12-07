@@ -14,13 +14,12 @@ const COI_HEADERS = {
 const FFMPEG_ASSETS: Record<string, string> = {
   '/ffmpeg/ffmpeg-core.js': 'text/javascript; charset=utf-8',
   '/ffmpeg/ffmpeg-core.wasm': 'application/wasm',
-  '/ffmpeg/ffmpeg-core.worker.js': 'text/javascript; charset=utf-8',
 }
 
-// Serve @ffmpeg/core-mt locally during `vite dev` and `vite preview` without
-// placing extra files in `dist/` (preserving the single-file bundle contract).
+// Serve single-threaded @ffmpeg/core locally during `vite dev` and `vite preview`
+// without placing extra files in `dist/` (preserving the single-file bundle contract).
 const serveLocalFFmpeg = (): Plugin => {
-  const ffmpegDir = join(process.cwd(), 'node_modules', '@ffmpeg', 'core-mt', 'dist', 'esm')
+  const ffmpegDir = join(process.cwd(), 'node_modules', '@ffmpeg', 'core', 'dist', 'esm')
   const middleware = (
     req: { url?: string },
     res: { setHeader: (k: string, v: string) => void; statusCode: number; end: (msg?: string) => void } & NodeJS.WritableStream,

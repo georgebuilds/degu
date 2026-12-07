@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { getMediaBaseURL, setMediaBaseURL } from './api-client'
 import { HttpDriver } from './http-driver'
 import type { TagPayload } from './storage-driver'
 
@@ -17,8 +18,14 @@ const emptyPayload: TagPayload = {
 }
 
 describe('HttpDriver.detect', () => {
-  beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
-  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => {
+    setMediaBaseURL(null)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+  afterEach(() => {
+    setMediaBaseURL(null)
+    vi.unstubAllGlobals()
+  })
 
   it('returns a driver whose rootName is the last path segment of root', async () => {
     ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -41,6 +48,32 @@ describe('HttpDriver.detect', () => {
     expect(driver?.rootName).toBe('media')
   })
 
+  it('extracts the leaf folder name from Windows drive, drive-root, and UNC paths', async () => {
+    ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      ok({ root: 'C:\\Users\\george\\Pictures' }),
+    )
+    expect((await HttpDriver.detect())?.rootName).toBe('Pictures')
+
+    ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      ok({ root: 'E:\\' }),
+    )
+    expect((await HttpDriver.detect())?.rootName).toBe('E:')
+
+    ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      ok({ root: '\\\\nas\\media\\2024\\' }),
+    )
+    expect((await HttpDriver.detect())?.rootName).toBe('2024')
+  })
+
+  it('stores optional mediaBaseUrl from /api/info', async () => {
+    ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      ok({ root: 'D:\\Videos', mediaBaseUrl: 'http://127.0.0.1:43210/abc/' }),
+    )
+    const driver = await HttpDriver.detect()
+    expect(driver?.rootName).toBe('Videos')
+    expect(getMediaBaseURL()).toBe('http://127.0.0.1:43210/abc')
+  })
+
   it('returns null on a non-OK response', async () => {
     ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValue(notOk(404))
     await expect(HttpDriver.detect()).resolves.toBeNull()
@@ -58,8 +91,14 @@ describe('HttpDriver.detect', () => {
 })
 
 describe('HttpDriver.loadTags', () => {
-  beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
-  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => {
+    setMediaBaseURL(null)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+  afterEach(() => {
+    setMediaBaseURL(null)
+    vi.unstubAllGlobals()
+  })
 
   async function makeDriver(): Promise<HttpDriver> {
     ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
@@ -102,8 +141,14 @@ describe('HttpDriver.loadTags', () => {
 })
 
 describe('HttpDriver.saveTags', () => {
-  beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
-  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => {
+    setMediaBaseURL(null)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+  afterEach(() => {
+    setMediaBaseURL(null)
+    vi.unstubAllGlobals()
+  })
 
   async function makeDriver(): Promise<HttpDriver> {
     ;(fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(

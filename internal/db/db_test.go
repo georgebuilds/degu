@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -369,8 +370,13 @@ func TestImportLegacyIndex_ProgressEvents(t *testing.T) {
 func TestOpenDirectoryWithSpecialURICharacters(t *testing.T) {
 	base := t.TempDir()
 	// Folder names with '#', '?', '%', and spaces previously broke the raw
-	// "file:" + path + "?" DSN concatenation.
-	dir := filepath.Join(base, "photos #1?v=2%20test")
+	// "file:" + path + "?" DSN concatenation. '?' is illegal in Windows
+	// filenames, so omit it there while still exercising '#', '%', '=', and spaces.
+	sub := "photos #1?v=2%20test"
+	if runtime.GOOS == "windows" {
+		sub = "photos #1=2%20test"
+	}
+	dir := filepath.Join(base, sub)
 	ctx := context.Background()
 
 	d, err := Open(ctx, dir)
@@ -403,32 +409,59 @@ func TestSQLiteFileURI(t *testing.T) {
 
 	cases := []struct {
 		name string
+		goos string
 		in   string
 		want string
 	}{
 		{
 			name: "unix special chars",
+			goos: "linux",
 			in:   "/tmp/a#b?c%20/degu.db",
 			want: "file:///tmp/a%23b%3Fc%2520/degu.db?_pragma=foreign_keys%28on%29",
 		},
 		{
+			name: "linux literal backslash",
+			goos: "linux",
+			in:   `/tmp/photos\2024/degu.db`,
+			want: "file:///tmp/photos%5C2024/degu.db?_pragma=foreign_keys%28on%29",
+		},
+		{
 			name: "windows drive letter",
+			goos: "windows",
 			in:   `C:\Users\me\a#b?c\degu.db`,
 			want: "file:///C:/Users/me/a%23b%3Fc/degu.db?_pragma=foreign_keys%28on%29",
 		},
 		{
 			name: "windows UNC share",
+			goos: "windows",
 			in:   `\\nas\photos\trip#1\degu.db`,
-			want: "file://nas/photos/trip%231/degu.db?_pragma=foreign_keys%28on%29",
+			want: "file:////nas/photos/trip%231/degu.db?_pragma=foreign_keys%28on%29",
 		},
 	}
 	for _, tc := range cases {
-		got := sqliteFileURI(tc.in, q)
+		got := sqliteFileURIForOS(tc.in, q, tc.goos)
 		if got != tc.want {
-			t.Errorf("%s: sqliteFileURI(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+			t.Errorf("%s: sqliteFileURIForOS(%q, %q) = %q, want %q", tc.name, tc.in, tc.goos, got, tc.want)
 		}
 		if strings.Contains(strings.SplitN(got, "?", 2)[0], "#") {
 			t.Errorf("%s: unescaped '#' in URI path: %q", tc.name, got)
 		}
+	}
+}
+
+func TestOpenDirectoryWithLiteralBackslashOnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a path separator on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), `photos\2024`)
+	ctx := context.Background()
+	d, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("Open(%q): %v", dir, err)
+	}
+	defer d.Close()
+
+	if _, err := os.Stat(filepath.Join(dir, DBFilename)); err != nil {
+		t.Errorf("degu.db missing at expected path: %v", err)
 	}
 }

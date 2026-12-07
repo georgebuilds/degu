@@ -71,12 +71,12 @@ func StatsHandler(root string, d *sql.DB) http.Handler {
 				if absPath == root {
 					return nil
 				}
-				if strings.HasPrefix(name, ".") {
+				if isSkippedDirName(name) || isHiddenOrSystem(dirEntry) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || isHiddenOrSystem(dirEntry) {
 				return nil
 			}
 			kind := mediaKind(name)

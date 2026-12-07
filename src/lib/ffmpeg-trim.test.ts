@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  FFMPEG_CORE_MT_SHA256,
+  FFMPEG_CORE_SHA256,
   MAX_TRIM_INPUT_BYTES,
   type FFmpegCoreAssetName,
 } from './video-trim-scope.ts'
@@ -361,18 +361,17 @@ describe('terminateFFmpeg', () => {
 // ─── offline local loading & SRI-verified CDN fallback ────────────────────────
 
 describe('loadFFmpegCoreAssetURLs', () => {
-  it('loads @ffmpeg/core-mt locally from /ffmpeg/* without calling jsDelivr', async () => {
+  it('loads single-threaded @ffmpeg/core locally from /ffmpeg/* without calling jsDelivr', async () => {
     const result = await loadFFmpegCoreAssetURLs()
     expect(result.source).toBe('local')
     expect(result.coreURL).toMatch(/^blob:/)
     expect(result.wasmURL).toMatch(/^blob:/)
-    expect(result.workerURL).toMatch(/^blob:/)
+    expect('workerURL' in result).toBe(false)
 
     const fetchedURLs = mockFetch.mock.calls.map(c => String(c[0]))
     expect(fetchedURLs).toEqual([
       `${LOCAL_FFMPEG_BASE}/ffmpeg-core.js`,
       `${LOCAL_FFMPEG_BASE}/ffmpeg-core.wasm`,
-      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.worker.js`,
     ])
     expect(fetchedURLs.some(u => u.includes('cdn.jsdelivr.net'))).toBe(false)
   })
@@ -389,16 +388,14 @@ describe('loadFFmpegCoreAssetURLs', () => {
     const assetPayloads: Record<FFmpegCoreAssetName, Uint8Array> = {
       'ffmpeg-core.js': new Uint8Array([10]),
       'ffmpeg-core.wasm': new Uint8Array([20]),
-      'ffmpeg-core.worker.js': new Uint8Array([30]),
     }
 
     const digestSpy = vi
       .spyOn(globalThis.crypto.subtle, 'digest')
       .mockImplementation(async (_algo, data) => {
         const bytes = new Uint8Array(data as ArrayBuffer)
-        if (bytes[0] === 10) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.js'])
-        if (bytes[0] === 20) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.wasm'])
-        if (bytes[0] === 30) return hexToBuffer(FFMPEG_CORE_MT_SHA256['ffmpeg-core.worker.js'])
+        if (bytes[0] === 10) return hexToBuffer(FFMPEG_CORE_SHA256['ffmpeg-core.js'])
+        if (bytes[0] === 20) return hexToBuffer(FFMPEG_CORE_SHA256['ffmpeg-core.wasm'])
         return new Uint8Array(32).buffer
       })
 
@@ -420,8 +417,7 @@ describe('loadFFmpegCoreAssetURLs', () => {
       expect(result.source).toBe('cdn-verified')
       expect(result.coreURL).toMatch(/^blob:/)
       expect(result.wasmURL).toMatch(/^blob:/)
-      expect(result.workerURL).toMatch(/^blob:/)
-      expect(digestSpy).toHaveBeenCalledTimes(3)
+      expect(digestSpy).toHaveBeenCalledTimes(2)
     } finally {
       digestSpy.mockRestore()
     }

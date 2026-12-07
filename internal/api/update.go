@@ -165,7 +165,18 @@ func (u *UpdateChecker) evaluate(ctx context.Context) CheckUpdateResponse {
 		resp.CanSelfUpdate = true
 	}
 
-	if pattern := assetPatternForCurrentPlatform(); pattern != "" {
+	if u.selfUpdate {
+		if bin, _, ok := findCLIAssets(release.Assets); ok {
+			resp.AssetURL = bin.DownloadURL
+		} else if suffix := cliAssetSuffix(); suffix != "" {
+			for _, a := range release.Assets {
+				if strings.Contains(a.Name, "-cli-") && strings.HasSuffix(a.Name, suffix) && !strings.HasSuffix(a.Name, ".sha256") {
+					resp.AssetURL = a.DownloadURL
+					break
+				}
+			}
+		}
+	} else if pattern := assetPatternForCurrentPlatform(); pattern != "" {
 		for _, a := range release.Assets {
 			// Match the bundle, never its sibling .sha256 — the substring
 			// match would otherwise pick up both and the order is unstable.

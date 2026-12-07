@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -150,11 +152,17 @@ func (u *UpdateChecker) getDownloadClient() *http.Client {
 // cliAssetSuffix returns the suffix that uniquely identifies the CLI binary
 // release asset for the running OS/arch. Empty means unsupported platform.
 func cliAssetSuffix() string {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
+	return cliAssetSuffixFor(runtime.GOOS, runtime.GOARCH)
+}
+
+func cliAssetSuffixFor(goos, goarch string) string {
+	switch goos + "/" + goarch {
 	case "darwin/arm64":
 		return "-darwin-arm64"
 	case "linux/amd64":
 		return "-linux-amd64"
+	case "linux/arm64":
+		return "-linux-arm64"
 	case "windows/amd64":
 		return "-windows-amd64.exe"
 	}
@@ -273,11 +281,18 @@ func replaceBinary(target, source string) error {
 	if runtime.GOOS == "windows" {
 		old := target + ".old"
 		_ = os.Remove(old)
+		movedOld := false
 		if err := os.Rename(target, old); err != nil {
-			return fmt.Errorf("move old binary: %w", err)
+			if !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("move old binary: %w", err)
+			}
+		} else {
+			movedOld = true
 		}
 		if err := os.Rename(source, target); err != nil {
-			_ = os.Rename(old, target)
+			if movedOld {
+				_ = os.Rename(old, target)
+			}
 			return fmt.Errorf("move new binary: %w", err)
 		}
 		return nil

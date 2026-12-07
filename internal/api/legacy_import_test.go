@@ -181,3 +181,36 @@ func TestLegacyIndexImport_RefusesPopulatedDB(t *testing.T) {
 		t.Errorf("expected an error event when DB is populated")
 	}
 }
+
+// nonFlushingResponseWriter wraps httptest.ResponseRecorder without exposing
+// http.Flusher, matching Wails' AssetServer contentTypeSniffer wrapper.
+type nonFlushingResponseWriter struct {
+	rec *httptest.ResponseRecorder
+}
+
+func (n *nonFlushingResponseWriter) Header() http.Header         { return n.rec.Header() }
+func (n *nonFlushingResponseWriter) Write(b []byte) (int, error) { return n.rec.Write(b) }
+func (n *nonFlushingResponseWriter) WriteHeader(code int)        { n.rec.WriteHeader(code) }
+
+func TestLegacyIndexImport_WorksWithoutFlusher(t *testing.T) {
+	root, d := openTempDB(t)
+	if err := os.WriteFile(filepath.Join(root, "a.jpg"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "index.json"),
+		[]byte(`{"a.jpg":["t1"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	nw := &nonFlushingResponseWriter{rec: rec}
+	req := httptest.NewRequest(http.MethodPost, "/api/legacy-index/import", nil)
+	LegacyIndexImportHandler(root, d).ServeHTTP(nw, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"type":"result"`) || !strings.Contains(rec.Body.String(), `"imported":1`) {
+		t.Fatalf("unexpected SSE body: %s", rec.Body.String())
+	}
+}

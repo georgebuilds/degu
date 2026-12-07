@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -721,6 +722,9 @@ func TestApplyUpdate_Success(t *testing.T) {
 }
 
 func TestApplyUpdate_PreservesPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX execute bits do not apply on Windows")
+	}
 	suffix := cliAssetSuffix()
 	if suffix == "" {
 		t.Skip("unsupported platform")
@@ -995,5 +999,21 @@ func TestApplyUpdate_SerializesRequests(t *testing.T) {
 	}
 	if successes < 1 {
 		t.Fatal("expected at least one successful update")
+	}
+}
+
+func TestCLIAssetSuffixForPlatforms(t *testing.T) {
+	cases := map[string]string{
+		"darwin/arm64":  "-darwin-arm64",
+		"linux/amd64":   "-linux-amd64",
+		"linux/arm64":   "-linux-arm64",
+		"windows/amd64": "-windows-amd64.exe",
+		"darwin/amd64":  "",
+	}
+	for plat, want := range cases {
+		parts := strings.SplitN(plat, "/", 2)
+		if got := cliAssetSuffixFor(parts[0], parts[1]); got != want {
+			t.Errorf("cliAssetSuffixFor(%q, %q) = %q, want %q", parts[0], parts[1], got, want)
+		}
 	}
 }

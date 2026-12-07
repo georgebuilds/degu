@@ -18,9 +18,19 @@
         <key>CFBundleIconFile</key>
         <string>iconfile</string>
         <key>LSMinimumSystemVersion</key>
-        <string>10.13.0</string>
+        <string>12.0</string>
         <key>NSHighResolutionCapable</key>
         <string>true</string>
+        <key>NSDesktopFolderUsageDescription</key>
+        <string>degu needs access to your Desktop folder to browse, tag, and organize media files located there.</string>
+        <key>NSDocumentsFolderUsageDescription</key>
+        <string>degu needs access to your Documents folder to browse, tag, and organize media files located there.</string>
+        <key>NSDownloadsFolderUsageDescription</key>
+        <string>degu needs access to your Downloads folder to browse, tag, and organize media files located there.</string>
+        <key>NSRemovableVolumesUsageDescription</key>
+        <string>degu needs access to removable volumes to browse, tag, and organize media files stored on external drives.</string>
+        <key>NSNetworkVolumesUsageDescription</key>
+        <string>degu needs access to network volumes to browse, tag, and organize media files stored on shared folders.</string>
         <key>NSHumanReadableCopyright</key>
         <string>{{.Info.Copyright}}</string>
         {{if .Info.FileAssociations}}

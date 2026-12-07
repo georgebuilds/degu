@@ -29,7 +29,7 @@ func TagsHandler(d *sql.DB) http.Handler {
 		}
 	})
 
-	mux.HandleFunc("PUT /api/tags", func(w http.ResponseWriter, r *http.Request) {
+	saveTags := func(w http.ResponseWriter, r *http.Request) {
 		var state db.TagState
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
 		dec.DisallowUnknownFields()
@@ -43,7 +43,12 @@ func TagsHandler(d *sql.DB) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
-	})
+	}
+
+	mux.HandleFunc("PUT /api/tags", saveTags)
+	// Accept POST as a synonym for PUT so navigator.sendBeacon (which only
+	// sends POST) succeeds on pagehide when the serialized payload exceeds 64 KiB.
+	mux.HandleFunc("POST /api/tags", saveTags)
 
 	return mux
 }

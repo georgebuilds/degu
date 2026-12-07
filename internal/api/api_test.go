@@ -88,6 +88,9 @@ func TestFileServesContent(t *testing.T) {
 	if got := res.Header.Get("Accept-Ranges"); got != "bytes" {
 		t.Errorf("Accept-Ranges: got %q, want bytes", got)
 	}
+	if got := res.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control: got %q, want no-store", got)
+	}
 }
 
 func TestFileSubdirectoryAndRange(t *testing.T) {
@@ -494,6 +497,87 @@ func TestSaveGuardsReservedFilenames(t *testing.T) {
 		got, _ := os.ReadFile(filepath.Join(root, name))
 		if string(got) != "original" {
 			t.Errorf("PUT /api/save/%s: contents changed to %q (reserved filename should be untouchable)", name, got)
+		}
+	}
+}
+
+func TestSafeJoinWithinRootTrailingSeparator(t *testing.T) {
+	cases := []struct {
+		candidate string
+		root      string
+		sep       byte
+		want      bool
+	}{
+		{`E:\photo.jpg`, `E:\`, '\\', true},
+		{`E:\sub\clip.mp4`, `E:\`, '\\', true},
+		{`E:\`, `E:\`, '\\', true},
+		{`D:\photo.jpg`, `E:\`, '\\', false},
+		{`\\nas\share\photo.jpg`, `\\nas\share\`, '\\', true},
+		{`\\nas\share2\photo.jpg`, `\\nas\share\`, '\\', false},
+		{`C:\root2\photo.jpg`, `C:\root`, '\\', false},
+		{`/photo.jpg`, `/`, '/', true},
+	}
+	for _, tc := range cases {
+		if got := isWithinRootWithSep(tc.candidate, tc.root, tc.sep); got != tc.want {
+			t.Errorf("isWithinRootWithSep(%q, %q, %q) = %v, want %v", tc.candidate, tc.root, tc.sep, got, tc.want)
+		}
+	}
+}
+
+func TestScanAndStatsSkipWindowsRecycleDirs(t *testing.T) {
+	root := fixtureRoot(t)
+	for _, dir := range []string{"$RECYCLE.BIN/S-1-5-21", "RECYCLER", "System Volume Information"} {
+		full := filepath.Join(root, filepath.FromSlash(dir))
+		if err := os.MkdirAll(full, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(full, "deleted.jpg"), []byte("trash"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	scanSrv := httptest.NewServer(ScanHandler(root))
+	defer scanSrv.Close()
+	res, err := scanSrv.Client().Get(scanSrv.URL + "/api/scan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var scanResp ScanResponse
+	if err := json.NewDecoder(res.Body).Decode(&scanResp); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range scanResp.Entries {
+		if strings.Contains(e.Path, "deleted.jpg") {
+			t.Errorf("scan surfaced deleted Windows system/recycle file: %s", e.Path)
+		}
+	}
+
+	statsSrv := httptest.NewServer(StatsHandler(root, nil))
+	defer statsSrv.Close()
+	sres, err := statsSrv.Client().Get(statsSrv.URL + "/api/stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sres.Body.Close()
+	var statsResp StatsResponse
+	if err := json.NewDecoder(sres.Body).Decode(&statsResp); err != nil {
+		t.Fatal(err)
+	}
+	if statsResp.TotalFiles != 2 {
+		t.Errorf("stats TotalFiles: got %d, want 2 (recycle dirs should be skipped)", statsResp.TotalFiles)
+	}
+}
+
+func TestReservedWindowsDOSDeviceNames(t *testing.T) {
+	for _, name := range []string{"con.jpg", "CON.JPG", "nul.mp4", "aux.png", "prn.webm", "com1.jpg", "lpt9.mp4", "con"} {
+		if !isReservedFilename(strings.ToLower(name)) {
+			t.Errorf("isReservedFilename(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"concert.jpg", "nullify.mp4", "com10.jpg", "lpt0.png"} {
+		if isReservedFilename(strings.ToLower(name)) {
+			t.Errorf("isReservedFilename(%q) = true, want false", name)
 		}
 	}
 }

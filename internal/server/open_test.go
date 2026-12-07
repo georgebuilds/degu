@@ -11,6 +11,9 @@ import (
 // (open / xdg-open / rundll32) can't be resolved, so cmd.Start() fails and
 // OpenBrowser must surface that error.
 func TestOpenBrowserLauncherMissing(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Setenv("DISPLAY", ":0")
+	}
 	orig, had := os.LookupEnv("PATH")
 	t.Cleanup(func() {
 		if had {
@@ -25,6 +28,17 @@ func TestOpenBrowserLauncherMissing(t *testing.T) {
 
 	if err := OpenBrowser("http://127.0.0.1:0/"); err == nil {
 		t.Errorf("OpenBrowser with empty PATH: got nil error, want a launch failure")
+	}
+}
+
+func TestOpenBrowserHeadlessLinuxError(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux-only display guard")
+	}
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	if err := OpenBrowser("http://127.0.0.1:0/"); err == nil {
+		t.Errorf("OpenBrowser on headless Linux: got nil error, want display error")
 	}
 }
 

@@ -147,7 +147,7 @@ func newHTTPServer(handler http.Handler) *http.Server {
 func listen(host string, startPort int) (net.Listener, string, error) {
 	for offset := 0; offset < maxPortTry; offset++ {
 		port := startPort + offset
-		addr := fmt.Sprintf("%s:%d", host, port)
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
 		l, err := net.Listen("tcp", addr)
 		if err == nil {
 			return l, addr, nil

@@ -25,8 +25,7 @@ func SafeJoin(root, rel string) (string, error) {
 	abs := filepath.Join(root, rel)
 	cleaned := filepath.Clean(abs)
 	rootClean := filepath.Clean(root)
-	rootPrefix := rootClean + string(filepath.Separator)
-	if cleaned != rootClean && !strings.HasPrefix(cleaned+string(filepath.Separator), rootPrefix) {
+	if !isWithinRoot(cleaned, rootClean) {
 		return "", ErrUnsafePath
 	}
 
@@ -63,16 +62,32 @@ func SafeJoin(root, rel string) (string, error) {
 				}
 				return "", evalErr
 			}
-			if resolvedAncestor != resolvedRoot && !strings.HasPrefix(resolvedAncestor+string(filepath.Separator), resolvedRoot+string(filepath.Separator)) {
+			if !isWithinRoot(resolvedAncestor, resolvedRoot) {
 				return "", ErrUnsafePath
 			}
 			return cleaned, nil
 		}
 	}
-	if resolved != resolvedRoot && !strings.HasPrefix(resolved+string(filepath.Separator), resolvedRoot+string(filepath.Separator)) {
+	if !isWithinRoot(resolved, resolvedRoot) {
 		return "", ErrUnsafePath
 	}
 	return cleaned, nil
+}
+
+func isWithinRoot(candidate, root string) bool {
+	return isWithinRootWithSep(candidate, root, filepath.Separator)
+}
+
+func isWithinRootWithSep(candidate, root string, sep byte) bool {
+	if candidate == root {
+		return true
+	}
+	sepStr := string(sep)
+	prefix := root
+	if !strings.HasSuffix(prefix, sepStr) {
+		prefix += sepStr
+	}
+	return strings.HasPrefix(candidate, prefix)
 }
 
 // RelFromAbs is the inverse of SafeJoin: returns the forward-slash relative

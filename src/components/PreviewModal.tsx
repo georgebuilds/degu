@@ -26,6 +26,7 @@ import { NewTagQuickAddDialog } from './NewTagQuickAddDialog.tsx'
 import { useRecentTags } from '../lib/use-recent-tags.ts'
 import { useFocusTrap } from '../lib/use-focus-trap.ts'
 import { useFileBlobURL } from '../lib/use-blob-url.ts'
+import { generateUUID } from '../lib/uuid.ts'
 import { useModalEscape } from './use-modal-stack.ts'
 import { FaceOverlay } from './FaceOverlay.tsx'
 
@@ -93,6 +94,7 @@ export function PreviewModal({
     originalBytes: number
     outputBytes: number
     saveLocation: TrimSaveLocation
+    savedFileName: string
   } | null>(null)
   const trimAbortRef = useRef<AbortController | null>(null)
   const trimBusyRef = useRef(false)
@@ -202,7 +204,7 @@ export function PreviewModal({
       b = Math.min(b, d)
     }
     if (b - a < VIDEO_AB_LOOP_EPS) return
-    const id = crypto.randomUUID()
+    const id = generateUUID()
     persistLoops([...loops, { id, startSec: a, endSec: b }])
     setDraftStart(null)
     setDraftEnd(null)
@@ -297,15 +299,18 @@ export function PreviewModal({
             : 'application/octet-stream',
         })
         const suggested = trimmedFilenameSuggestion(fileName)
+        let savedFileName = suggested
         const saveLocation = await saveTrimmedVideoBlob(
           blob,
           suggested,
-          saveDirectoryHandle
+          saveDirectoryHandle,
+          { onResolvedName: name => { savedFileName = name } }
         )
         setTrimReport({
           originalBytes: file.size,
           outputBytes: blob.size,
           saveLocation,
+          savedFileName,
         })
         onTrimExported?.()
       } catch (e) {
@@ -330,6 +335,7 @@ export function PreviewModal({
     if (!isTopOfStack) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       if (keyboardTargetIsEditable(e.target)) return
       if (e.key === 'ArrowLeft' && onNavigateSibling) {
         e.preventDefault()
@@ -543,11 +549,20 @@ export function PreviewModal({
                           Net disk space won&apos;t shrink until you remove the
                           original (or the copy you don&apos;t need).
                         </p>
+                      ) : trimReport.saveLocation === 'download' ? (
+                        <p class="mt-1 text-zinc-500">
+                          Downloaded as{' '}
+                          <span class="text-zinc-400">
+                            {trimReport.savedFileName}
+                          </span>
+                          . Net disk space won&apos;t shrink until you remove the
+                          original.
+                        </p>
                       ) : (
                         <p class="mt-1 text-zinc-500">
                           New file:{' '}
                           <span class="text-zinc-400">
-                            {trimmedFilenameSuggestion(fileName)}
+                            {trimReport.savedFileName}
                           </span>{' '}
                           in the current folder.
                         </p>

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -65,26 +66,45 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 
 // sqliteFileURI builds an RFC 8089 / SQLite URI filename for path with query
 // parameters q, properly percent-escaping characters such as '#', '?', and '%'
-// across Unix paths, Windows drive-letter paths (C:\...), and Windows UNC paths
-// (\\server\share\...).
+// across Unix paths (preserving literal backslashes), Windows drive-letter
+// paths (C:\...), and Windows UNC paths (\\server\share\...).
 func sqliteFileURI(path string, q url.Values) string {
-	slashed := strings.ReplaceAll(filepath.ToSlash(path), `\`, "/")
+	return sqliteFileURIForOS(path, q, runtime.GOOS)
+}
+
+func sqliteFileURIForOS(path string, q url.Values, goos string) string {
 	u := &url.URL{
 		Scheme:   "file",
 		RawQuery: q.Encode(),
 	}
+	isDrivePath := len(path) >= 2 && path[1] == ':' &&
+		((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'))
+	isUNCPath := strings.HasPrefix(path, `\\`) || (goos == "windows" && strings.HasPrefix(path, "//"))
+
 	switch {
-	case strings.HasPrefix(slashed, "//"):
-		host, rest, _ := strings.Cut(slashed[2:], "/")
-		u.Host = host
-		u.Path = "/" + rest
-	case strings.HasPrefix(slashed, "/"):
-		u.Path = slashed
-	case len(slashed) >= 2 && slashed[1] == ':' && ((slashed[0] >= 'A' && slashed[0] <= 'Z') || (slashed[0] >= 'a' && slashed[0] <= 'z')):
-		u.Path = "/" + slashed
+	case isUNCPath:
+		// SQLite rejects non-empty URI authorities other than "localhost";
+		// keep u.Host empty and place "//server/share/..." in u.Path so Go
+		// emits "file:////server/share/...", which SQLite resolves via
+		// GetFullPathNameW on Windows.
+		u.Path = strings.ReplaceAll(path, `\`, "/")
+	case isDrivePath:
+		u.Path = "/" + strings.ReplaceAll(path, `\`, "/")
+	case goos == "windows":
+		slashed := strings.ReplaceAll(path, `\`, "/")
+		if strings.HasPrefix(slashed, "/") {
+			u.Path = slashed
+		} else {
+			u.OmitHost = true
+			u.Path = slashed
+		}
+	case strings.HasPrefix(path, "/"):
+		// On POSIX hosts, backslashes are valid literal filename characters;
+		// leave them intact so url.URL percent-encodes them as %5C.
+		u.Path = path
 	default:
 		u.OmitHost = true
-		u.Path = slashed
+		u.Path = path
 	}
 	return u.String()
 }

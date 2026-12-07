@@ -22,7 +22,7 @@ degu is a Go + TypeScript (Preact) project. Two runtime modes share the same SPA
 ## Key features
 
 - Four modes: **Triage** (card-by-card tagging), **Library** (list/thumbnail browser with tag filter, search, and pinned A-B loop viewer), **Tags** (vocabulary manager with counts and stale-file indicators), and **People** (manual face tagging: create/rename/delete people, draw face-region boxes over image previews, browse tagged photos by person).
-- In-browser video trimming (`-c copy`, keyframe-snapped) and **Scrub Metadata** modal (strip EXIF/container metadata across files or edit video container tags) powered by `@ffmpeg/ffmpeg` + `@ffmpeg/core-mt`, bundled locally in desktop/server builds for offline execution.
+- In-browser video trimming (`-c copy`, keyframe-snapped) and **Scrub Metadata** modal (strip EXIF/container metadata across files or edit video container tags) powered by `@ffmpeg/ffmpeg` + `@ffmpeg/core`, bundled locally in desktop/server builds for offline execution.
 - Bulk filename normalization (updates tags and face regions atomically), storage stats breakdown, and cross-platform server thumbnails.
 
 ## Key source files
@@ -32,7 +32,7 @@ degu is a Go + TypeScript (Preact) project. Two runtime modes share the same SPA
 - `src/lib/http-driver.ts` — Server mode: reads/writes tags via /api/tags
 - `src/lib/tags.ts` — In-memory tag store; routes through the active driver
 - `src/lib/people.ts` — People and manual face-region API client + cache
-- `src/lib/ffmpeg-trim.ts` — Local-first `@ffmpeg/core-mt` loader (with SHA-256-verified fallback for standalone FSA mode) and `-c copy` stream-copy trim
+- `src/lib/ffmpeg-trim.ts` — Local-first single-threaded `@ffmpeg/core` loader (with SHA-256-verified fallback for standalone FSA mode) and `-c copy` stream-copy trim
 - `src/lib/scrub-metadata.ts` — Strip/modify metadata orchestration via `ffmpeg-scrub.ts`
 - `src/components/AppShell.tsx` — Top-level layout: mode rail + screen switcher
 - `src/components/TriageScreen.tsx` — Primary mode: card-by-card tagging of stale/untagged files
@@ -48,7 +48,7 @@ degu is a Go + TypeScript (Preact) project. Two runtime modes share the same SPA
 
 Frontend: Preact 10, TypeScript, Vite 8, Tailwind CSS v4, Vitest 4
 Backend: Go 1.26, SQLite (modernc.org/sqlite, pure Go), Wails v2
-Video trim & metadata scrubbing: @ffmpeg/ffmpeg + @ffmpeg/core-mt (served locally offline in desktop/server mode; SHA-256-verified fallback in standalone FSA mode)
+Video trim & metadata scrubbing: @ffmpeg/ffmpeg + @ffmpeg/core (served locally offline in desktop/server mode; SHA-256-verified fallback in standalone FSA mode)
 
 ## Maintainer
 

@@ -22,6 +22,16 @@ export type NormalizeReport = {
   tagIndexFlushError: string | null
 }
 
+const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+function isWindowsReservedDeviceName(name: string): boolean {
+  const trimmed = name.replace(/[. ]+$/, '')
+  if (!trimmed) return false
+  const firstDot = trimmed.indexOf('.')
+  const stem = firstDot >= 0 ? trimmed.slice(0, firstDot) : trimmed
+  return WINDOWS_DOS_DEVICE_RE.test(stem)
+}
+
 export function normalizeBasename(name: string, removals: string[]): string {
   const parts = removals.filter(r => r.trim().length > 0)
   const dot = name.lastIndexOf('.')
@@ -105,22 +115,29 @@ export async function runNormalizeFilenames(
 
   const sorted = [...paths].sort((a, b) => a.localeCompare(b))
 
-  // Lowercase to detect collisions on case-insensitive filesystems (macOS APFS default, exFAT, NTFS).
-  const byParent = new Map<string, Set<string>>()
+  // Track both lowercased multiplicities (for case-insensitive filesystems like
+  // macOS APFS, exFAT, and NTFS) and exact basenames so case-variant siblings on
+  // case-sensitive Linux filesystems are never silently dropped.
+  const lowerCounts = new Map<string, Map<string, number>>()
+  const exactNames = new Map<string, Set<string>>()
   for (const path of sorted) {
     const parent = parentDirKey(path)
     const base = basenameFromRelativePath(path)
-    let set = byParent.get(parent)
-    if (!set) {
-      set = new Set()
-      byParent.set(parent, set)
-    }
-    set.add(base.toLowerCase())
-  }
+    const lower = base.toLowerCase()
 
-  const state = new Map<string, Set<string>>()
-  for (const [k, v] of byParent) {
-    state.set(k, new Set(v))
+    let counts = lowerCounts.get(parent)
+    if (!counts) {
+      counts = new Map()
+      lowerCounts.set(parent, counts)
+    }
+    counts.set(lower, (counts.get(lower) ?? 0) + 1)
+
+    let exact = exactNames.get(parent)
+    if (!exact) {
+      exact = new Set()
+      exactNames.set(parent, exact)
+    }
+    exact.add(base)
   }
 
   const planned: PlannedRename[] = []
@@ -143,21 +160,37 @@ export async function runNormalizeFilenames(
     const newDot = newBase.lastIndexOf('.')
     const newStemEmpty = newDot > 0 && newBase.slice(0, newDot).length === 0
 
-    if (!newBase || newStemEmpty || !isSupportedMediaFile(newBase)) {
+    if (
+      !newBase ||
+      newStemEmpty ||
+      !isSupportedMediaFile(newBase) ||
+      isWindowsReservedDeviceName(newBase)
+    ) {
       skippedInvalid++
       continue
     }
 
-    const S = state.get(parent)
-    if (!S?.has(oldBase.toLowerCase())) continue
+    const counts = lowerCounts.get(parent)
+    const exact = exactNames.get(parent)
+    if (!counts || !exact?.has(oldBase)) continue
 
-    if (S.has(newBase.toLowerCase()) && newBase.toLowerCase() !== oldBase.toLowerCase()) {
+    const oldLower = oldBase.toLowerCase()
+    const newLower = newBase.toLowerCase()
+    const targetLowerCount = counts.get(newLower) ?? 0
+    if (
+      (newLower !== oldLower && targetLowerCount > 0) ||
+      (newLower === oldLower && (exact.has(newBase) || targetLowerCount > 1))
+    ) {
       skippedCollision++
       continue
     }
 
-    S.delete(oldBase.toLowerCase())
-    S.add(newBase.toLowerCase())
+    const oldCount = counts.get(oldLower) ?? 0
+    if (oldCount <= 1) counts.delete(oldLower)
+    else counts.set(oldLower, oldCount - 1)
+    counts.set(newLower, (counts.get(newLower) ?? 0) + 1)
+    exact.delete(oldBase)
+    exact.add(newBase)
     planned.push({ path, parent, oldBase, newBase })
   }
 

@@ -69,16 +69,44 @@ func isServableExt(ext string) bool {
 }
 
 // isReservedFilename reports whether a (lowercased) basename refers to one of
-// degu's working files: the SQLite database and its journal/WAL siblings, or
-// the FSA driver's index.json tag store and its tmp/bak siblings. The HTTP API
-// must refuse to read, write, or delete these — they're owned by the storage
-// layer, and exposing them lets a same-origin caller corrupt the tag store.
+// degu's working files (SQLite DB and siblings, index.json and siblings) or a
+// Windows reserved DOS device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9 with
+// any extension). The HTTP API refuses to read, write, move, or delete these.
 func isReservedFilename(base string) bool {
 	if strings.HasPrefix(base, "degu.db") {
 		return true
 	}
 	switch base {
 	case "index.json", "index.json.tmp", "index.json.bak":
+		return true
+	}
+	return isWindowsDOSDeviceName(base)
+}
+
+func isWindowsDOSDeviceName(base string) bool {
+	trimmed := strings.TrimRight(base, " .")
+	if trimmed == "" {
+		return false
+	}
+	stem, _, _ := strings.Cut(trimmed, ".")
+	switch strings.ToLower(stem) {
+	case "con", "prn", "aux", "nul",
+		"com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+		"lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9":
+		return true
+	}
+	return false
+}
+
+// isSkippedDirName reports whether a non-root directory should be skipped
+// during media scans and storage stats (Unix dotfiles plus Windows recycle and
+// volume system folders, which also appear on Windows-formatted USB drives).
+func isSkippedDirName(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case "$recycle.bin", "recycler", "system volume information":
 		return true
 	}
 	return false
@@ -109,12 +137,12 @@ func ScanHandler(root string) http.Handler {
 				if absPath == root {
 					return nil
 				}
-				if strings.HasPrefix(name, ".") {
+				if isSkippedDirName(name) || isHiddenOrSystem(d) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || isHiddenOrSystem(d) {
 				return nil
 			}
 			kind := mediaKind(name)

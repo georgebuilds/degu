@@ -14,8 +14,8 @@ generated:
 
 ## Runtime Modes
 
-1. **Wails Desktop App (`main.go`):** Wraps `internal/server`'s `http.Handler` inside a Wails v2 native webview (`WKWebView` on macOS, WebKitGTK 4.1 on Linux, WebView2 on Windows). With no CLI path argument, `resolveRoot` serves strictly the folder containing the binary (`degu.app` parent on macOS, binary directory on Linux/Windows) with no fallback to `~/Pictures`. `SingleInstanceLock.UniqueId` is keyed by a SHA-256 prefix of the canonical root path (`com.georgebuilds.degu.<12-hex>`) so users can browse multiple folders or drives simultaneously while relaunching the same folder focuses its window.
-2. **Headless CLI Server (`cmd/degu/`):** Binds loopback (`127.0.0.1:7878`, scanning up to 32 ports if busy), serves the embedded SPA and `/api/*` with `EnableOriginGuard: true` and `SelfUpdate: true`, and optionally opens the default browser. Uses `ReadHeaderTimeout: 15s` without a global `ReadTimeout` so multi-gigabyte video saves to `/api/save/` do not time out.
+1. **Wails Desktop App (`main.go`):** Wraps `internal/server`'s `http.Handler` inside a Wails v2 native webview (`WKWebView` on macOS, WebKitGTK 4.1 on Linux, WebView2 on Windows). With no CLI path argument, `resolveRoot` serves strictly the folder containing the binary (`degu.app` parent on macOS, binary directory on Linux/Windows) with no fallback to `~/Pictures`, detects macOS App Translocation with actionable Finder guidance, and displays native error alerts for pre-window startup failures. `SingleInstanceLock.UniqueId` is keyed by a SHA-256 prefix of the canonical root path (lowercased on Windows) and `OnSecondInstanceLaunch` raises and unminimises the existing window. `OnBeforeClose` runs a non-blocking flush handshake (`degu:before-close` / `degu:flushed`) so pending debounced tag edits persist before quit. Platform options configure macOS `FullscreenEnabled` and TCC folder usage descriptions (`LSMinimumSystemVersion` `12.0`), Windows dark titlebar + `os.UserCacheDir()` WebView2 profile + token-scoped ephemeral `127.0.0.1:0` loopback media streaming (`mediaBaseUrl`), and Linux embedded app icon + `ProgramName: "degu"` + `WebviewGpuPolicyNever`.
+2. **Headless CLI Server (`cmd/degu/`):** Binds loopback (`127.0.0.1:7878` or IPv6 `[::1]` via `net.JoinHostPort`, scanning up to 32 ports if busy), serves the embedded SPA and `/api/*` with `EnableOriginGuard: true` and `SelfUpdate: true`, and optionally opens the default browser (checking `DISPLAY`/`WAYLAND_DISPLAY` and detaching with `Setsid` on Linux). Uses `ReadHeaderTimeout: 15s` without a global `ReadTimeout` so multi-gigabyte video saves to `/api/save/` do not time out.
 3. **Drop-on-Drive FSA Fallback (`dist/index.html`):** When `/api/info` is unreachable on boot (`src/app.tsx`), the SPA connects via Chromium's File System Access API (`src/lib/fsa-driver.ts`) and persists tags and loops in `index.json` at the folder root.
 
 ## Frontend Driver Abstraction
@@ -27,9 +27,9 @@ All screens and pure helpers operate against the `StorageDriver` contract (`src/
 
 ## Embedded Assets and Cross-Origin Isolation
 
-- `vite.config.ts` bundles the SPA into a single `dist/index.html` (`vite-plugin-singlefile`) and serves local `@ffmpeg/core-mt` assets at `/ffmpeg/*` during `vite dev` and `vite preview` without polluting `dist/`.
-- `scripts/build-embed.mjs` stages `dist/index.html` and `node_modules/@ffmpeg/core-mt/dist/esm/{ffmpeg-core.js,ffmpeg-core.wasm,ffmpeg-core.worker.js}` into `internal/server/static/`, which `internal/server/embed.go` embeds via `//go:embed all:static`.
-- `internal/server/server.go` applies `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` (relaxed to `cross-origin` on media/thumbnail responses) so `SharedArrayBuffer` and multithreaded `@ffmpeg/core-mt` work offline.
+- `vite.config.ts` bundles the SPA into a single `dist/index.html` (`vite-plugin-singlefile`) and serves local single-threaded `@ffmpeg/core` assets at `/ffmpeg/*` during `vite dev` and `vite preview` without polluting `dist/`.
+- `scripts/build-embed.mjs` stages `dist/index.html` and `node_modules/@ffmpeg/core/dist/esm/{ffmpeg-core.js,ffmpeg-core.wasm}` into `internal/server/static/`, which `internal/server/embed.go` embeds via `//go:embed all:static`.
+- `internal/server/server.go` applies `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` (relaxed to `cross-origin` on media/thumbnail responses). Because `@ffmpeg/core` is single-threaded, trim and metadata scrub work offline even under custom desktop schemes (`wails://wails/`) where `SharedArrayBuffer` is unavailable.
 
 ## Related
 

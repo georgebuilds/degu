@@ -555,7 +555,7 @@ jobs:
 
       - name: Build degu.exe (windows/amd64)
         run: |
-          export PATH="$USERPROFILE/go/bin:$PATH"
+          export PATH="$(cygpath -u "$(go env GOPATH)")/bin:$PATH"
           wails build -platform windows/amd64 -trimpath \
             -ldflags "-s -w -X main.version=${VERSION}"
 
@@ -745,11 +745,11 @@ jobs:
           if [[ "$MAC_RESULT" == "success" ]]; then
             BODY+="## macOS (Apple Silicon)"$'\n\n'
             BODY+="1. Download \`degu-${TAG}-darwin-arm64.zip\` and unzip it."$'\n'
-            BODY+="2. Drop \`degu.app\` into your media folder and double-click. degu strictly serves the folder it lives in; putting it in /Applications means degu will try to serve /Applications, which is almost never what you want."$'\n'
+            BODY+="2. Drag \`degu.app\` into your media folder using Finder (do not launch it from the folder where it was unzipped or move it with Terminal, so macOS clears App Translocation) and double-click. degu strictly serves the folder it lives in; putting it in /Applications means degu will try to serve /Applications, which is almost never what you want."$'\n'
             if [[ "$MAC_SIGNED" == "true" ]]; then
               BODY+="3. Signed with a Developer ID certificate and notarized by Apple; Gatekeeper opens it directly with no workaround needed."$'\n\n'
             else
-              BODY+="3. Ad-hoc signed (not notarized by Apple). After unzipping, clear the quarantine attribute before opening: \`xattr -cr degu.app\` (and \`xattr -cr degu-cli-${TAG}-darwin-arm64\` for the CLI), or right-click \`degu.app\` and choose Open."$'\n\n'
+              BODY+="3. Ad-hoc signed (not notarized by Apple). After unzipping, clear the quarantine attribute before opening: \`xattr -cr degu.app\` (and \`xattr -cr degu-cli-${TAG}-darwin-arm64\` for the CLI), or open **System Settings -> Privacy & Security -> Open Anyway** after the first launch attempt."$'\n\n'
             fi
           fi
           if [[ "$LINUX_RESULT" == "success" ]]; then

@@ -4,12 +4,21 @@ VERSION ?= dev
 BIN     := bin/degu
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-# Default = the desktop .app (Wails). `make cli` builds the headless CLI.
+UNAME_S := $(shell uname -s 2>/dev/null || echo Unknown)
+WAILS_TAGS :=
+WAILS_PLATFORM :=
+ifeq ($(UNAME_S),Darwin)
+  WAILS_PLATFORM := -platform darwin/arm64
+else ifeq ($(UNAME_S),Linux)
+  WAILS_TAGS := $(shell pkg-config --exists webkit2gtk-4.1 2>/dev/null && echo "-tags webkit2_41")
+endif
+
+# Default = the desktop app (Wails). `make cli` builds the headless CLI.
 build: app
 
-app: ## Wails-wrapped macOS .app at build/bin/degu.app
-	@wails build -platform darwin/arm64 -ldflags "$(LDFLAGS)"
-	@echo "==> build/bin/degu.app ($(VERSION))"
+app: ## Wails-wrapped desktop app in build/bin/
+	@wails build $(WAILS_PLATFORM) $(WAILS_TAGS) -ldflags "$(LDFLAGS)"
+	@echo "==> build/bin/ ($(VERSION))"
 
 cli: ## headless CLI binary at bin/degu (no Wails)
 	@npm run build:embed
@@ -18,7 +27,7 @@ cli: ## headless CLI binary at bin/degu (no Wails)
 	@echo "==> $(BIN) ($(VERSION))"
 
 dev: ## Wails dev server with HMR
-	@wails dev
+	@wails dev $(WAILS_TAGS)
 
 test: test-js test-go
 
@@ -29,7 +38,8 @@ test-js:
 	@npm test
 
 install: cli
-	@install -m 0755 $(BIN) $${HOME}/.local/bin/degu
+	@mkdir -p "$${HOME}/.local/bin"
+	@install -m 0755 $(BIN) "$${HOME}/.local/bin/degu"
 	@echo "==> installed to $${HOME}/.local/bin/degu"
 
 clean:

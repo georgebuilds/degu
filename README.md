@@ -34,11 +34,11 @@ degu runs two ways:
 
 ## Browser support
 
-Drop-on-drive mode uses the [File System Access API](https://developer.mozilla.org/docs/Web/API/File_System_Access_API) (`showDirectoryPicker`, `FileSystemFileHandle.move`, `showSaveFilePicker`) and multithreaded `@ffmpeg/core-mt` (cross-origin isolation required).
+Drop-on-drive mode uses the [File System Access API](https://developer.mozilla.org/docs/Web/API/File_System_Access_API) (`showDirectoryPicker`, `FileSystemFileHandle.move`, `showSaveFilePicker`) and single-threaded `@ffmpeg/core` (no `SharedArrayBuffer` required).
 
 **Chromium-based browsers only** for drop-on-drive (Chrome, Edge, Brave, Arc, etc.). Safari and Firefox do not implement the required APIs.
 
-When running as the desktop app or headless server, the Wails webview / localhost Chromium instance handles these constraints automatically, and `@ffmpeg/core-mt` is served locally from the embedded binary with no external network requests.
+When running as the desktop app or headless server, the Wails webview / localhost server handles media access directly, and `@ffmpeg/core` is served locally from the embedded binary with no external network requests.
 
 ## Running degu
 
@@ -61,14 +61,14 @@ degu --port 8080 /path
 npm install
 npm run dev          # Vite dev server (FSA mode — no Go server needed)
 npm run build        # tsc -b && vite build → dist/index.html
-npm run build:embed  # build SPA + stage @ffmpeg/core-mt into internal/server/static/
+npm run build:embed  # build SPA + stage @ffmpeg/core into internal/server/static/
 npm run preview      # serve the built SPA bundle
 npm test             # Vitest (run mode)
 npm run test:watch
 go test ./...        # Go backend + desktop helper tests
 ```
 
-Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core-mt` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails v2**.
+Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails v2**.
 
 ## Where things live
 

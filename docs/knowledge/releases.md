@@ -12,11 +12,12 @@ generated:
 
 ## Continuous Integration (`.github/workflows/ci.yml`)
 
-Every pull request and push to `main` runs three jobs under top-level `permissions: contents: read`:
+Every pull request and push to `main` runs four jobs under top-level `permissions: contents: read`:
 
 1. **frontend:** `npm ci`, `npx tsc -b`, `npm test -- --run --coverage` (uploaded to Codecov), and `npm run build` (enforcing the single-file `dist/index.html` contract via `stripOrphanWorkers`).
-2. **backend:** `go vet ./...`, `go build ./...`, and `go test -race -coverprofile=coverage.out -covermode=atomic ./...` (uploaded to Codecov).
-3. **knowledge:** Installs `knp` (`github.com/georgebuilds/knopher/cmd/knp@v0.2.0`) and runs `knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`.
+2. **backend:** `go vet ./...`, `go build ./...`, and `go test -race -coverprofile=coverage.out -covermode=atomic ./...` on `ubuntu-latest` (uploaded to Codecov).
+3. **backend-windows:** `go vet ./...`, `go build ./...`, and `go test ./...` on `windows-latest` to catch Windows path, SQLite URI, and filesystem regressions.
+4. **knowledge:** Installs `knp` (`github.com/georgebuilds/knopher/cmd/knp@v0.2.0`) and runs `knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`.
 
 ## Dependabot Hygiene (`.github/dependabot.yml`)
 
@@ -34,7 +35,7 @@ Triggered via `workflow_dispatch` with semver inputs (`major`, `minor`, `patch`)
 - **Linux (`ubuntu-24.04`):** Installs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`, builds the Wails GUI with `-tags webkit2_41` (`linux/amd64`), and builds pure-Go (`CGO_ENABLED=0`) headless CLI binaries for both `linux/amd64` and `linux/arm64` with `.sha256` sidecars.
 - **Windows (`windows-2022`):** Builds `degu.exe` and `degu-cli-*-windows-amd64.exe` and publishes `.zip` and `.sha256` artifacts. Authenticode signing via `azure/artifact-signing-action` pinned to commit SHA `c7ab2a863ab5f9a846ddb8265964877ef296ee82` (`v2.0.0`) plus `Get-AuthenticodeSignature` verification is opt-in via `sign_windows: true` (default `false`); `windows_signed=true|false` drives accurate release notes.
 - **Asset Collection & Release Guard:** The `release` job downloads all platform artifacts with `merge-multiple: true`, collects every file under `artifacts/` via `find`, verifies non-zero assets and per-platform presence for every succeeded build job before calling `gh release create`, and attaches all assets directly so an empty release cannot be published.
-- **CLI Self-Update (`internal/api/selfupdate.go`):** Headless CLI binaries check `/api/check-update` and apply verified updates via `/api/apply-update` by verifying the downloaded binary against its `.sha256` sidecar before atomic replacement.
+- **CLI Self-Update (`internal/api/selfupdate.go`):** Headless CLI binaries (`darwin/arm64`, `linux/amd64`, `linux/arm64`, `windows/amd64`) check `/api/check-update` (resolving CLI binary download links rather than GUI archives) and apply verified updates via `/api/apply-update` by verifying the downloaded binary against its `.sha256` sidecar before atomic replacement.
 
 ## Related
 

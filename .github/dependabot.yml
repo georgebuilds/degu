@@ -5,9 +5,19 @@ updates:
     schedule:
       interval: weekly
     groups:
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       npm:
         patterns:
           - "*"
+        exclude-patterns:
+          - "vitest"
+          - "@vitest/*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: gomod
     directory: /

@@ -14,5 +14,5 @@
 
 - [ ] `npm run build` passes locally
 - [ ] `npm test` passes locally
-- [ ] `agents.md` updated if architecture, conventions, or `src/lib/` modules changed
+- [ ] `AGENTS.md` and `docs/knowledge/` updated if architecture, conventions, or `src/lib/` modules changed
 - [ ] All commits are signed off (`git commit -s`) per the DCO

@@ -35,14 +35,14 @@ make tree-teardown    # or: npm run tree:teardown
 - **Pure helpers** live in `src/lib/` with a sibling `*.test.ts`. Component tests use `@testing-library/preact` with a per-file `/** @vitest-environment happy-dom */` directive.
 - Keep diffs focused; avoid drive-by refactors and unrelated files.
 
-See [`agents.md`](agents.md) for the full architecture map, domain concepts (connected root, tag/loop storage in `index.json`, URL-hash routing), and conventions.
+See [`AGENTS.md`](AGENTS.md) and the OKF v0.3 knowledge bundle at [`docs/knowledge/index.md`](docs/knowledge/index.md) for the full architecture map, domain concepts (connected root, SQLite `degu.db` and `index.json` storage, URL-hash routing), and conventions.
 
 ## Workflow
 
 1. **Open an issue first** for non-trivial changes (new features, API/data-format changes, anything touching `index.json` schema or the trim pipeline). Drive-by typo fixes can skip straight to a PR.
 2. **Branch + PR** against `main`. Fill in the PR template (what / why / testing / checklist).
 3. **Sign off your commits** with `git commit -s` — every commit must carry a `Signed-off-by:` trailer (Developer Certificate of Origin, [developercertificate.org](https://developercertificate.org)). PRs without sign-off will be asked to amend.
-4. **Update `agents.md`** if you change architecture, add a new module under `src/lib/`, or introduce new conventions.
+4. **Update `AGENTS.md` and `docs/knowledge/`** if you change architecture, add a new module under `src/lib/`, or introduce new conventions.
 
 ## Licensing of contributions
 

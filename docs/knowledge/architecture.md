@@ -1,0 +1,38 @@
+---
+type: "architecture"
+title: "Architecture"
+tags: ["architecture", "go", "preact", "wails", "offline"]
+status: "stable"
+generated:
+  by: "human:george"
+  at: "2026-12-07T00:00:00Z"
+---
+
+# Architecture
+
+`degu` is a local-first media browser composed of a Preact 10 + TypeScript + Tailwind CSS v4 single-file SPA and a Go 1.26 backend (`net/http` + pure-Go SQLite via `modernc.org/sqlite`).
+
+## Runtime Modes
+
+1. **Wails Desktop App (`main.go`):** Wraps `internal/server`'s `http.Handler` inside a Wails v2 native webview (`WKWebView` on macOS, WebKitGTK 4.1 on Linux, WebView2 on Windows). With no CLI path argument, `resolveRoot` serves strictly the folder containing the binary (`degu.app` parent on macOS, binary directory on Linux/Windows) with no fallback to `~/Pictures`. `SingleInstanceLock.UniqueId` is keyed by a SHA-256 prefix of the canonical root path (`com.georgebuilds.degu.<12-hex>`) so users can browse multiple folders or drives simultaneously while relaunching the same folder focuses its window.
+2. **Headless CLI Server (`cmd/degu/`):** Binds loopback (`127.0.0.1:7878`, scanning up to 32 ports if busy), serves the embedded SPA and `/api/*` with `EnableOriginGuard: true` and `SelfUpdate: true`, and optionally opens the default browser. Uses `ReadHeaderTimeout: 15s` without a global `ReadTimeout` so multi-gigabyte video saves to `/api/save/` do not time out.
+3. **Drop-on-Drive FSA Fallback (`dist/index.html`):** When `/api/info` is unreachable on boot (`src/app.tsx`), the SPA connects via Chromium's File System Access API (`src/lib/fsa-driver.ts`) and persists tags and loops in `index.json` at the folder root.
+
+## Frontend Driver Abstraction
+
+All screens and pure helpers operate against the `StorageDriver` contract (`src/lib/storage-driver.ts`):
+
+- `HttpDriver` (`src/lib/http-driver.ts`) exposes an FSA-shaped `HttpDirectoryHandle` (`src/lib/http-handles.ts`) backed by `/api/*` (`src/lib/api-client.ts`).
+- `FsaDriver` (`src/lib/fsa-driver.ts`) wraps a native `FileSystemDirectoryHandle` persisted across reloads in IndexedDB (`src/lib/handle-store.ts`).
+
+## Embedded Assets and Cross-Origin Isolation
+
+- `vite.config.ts` bundles the SPA into a single `dist/index.html` (`vite-plugin-singlefile`) and serves local `@ffmpeg/core-mt` assets at `/ffmpeg/*` during `vite dev` and `vite preview` without polluting `dist/`.
+- `scripts/build-embed.mjs` stages `dist/index.html` and `node_modules/@ffmpeg/core-mt/dist/esm/{ffmpeg-core.js,ffmpeg-core.wasm,ffmpeg-core.worker.js}` into `internal/server/static/`, which `internal/server/embed.go` embeds via `//go:embed all:static`.
+- `internal/server/server.go` applies `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` (relaxed to `cross-origin` on media/thumbnail responses) so `SharedArrayBuffer` and multithreaded `@ffmpeg/core-mt` work offline.
+
+## Related
+
+- [Storage and HTTP API](storage-and-api.md)
+- [Media, FFmpeg, and People](media-and-people.md)
+- [CI, Dependabot, and Releases](releases.md)

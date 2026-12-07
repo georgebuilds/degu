@@ -48,3 +48,18 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.out
           flags: backend
+
+  knowledge:
+    name: Validate OKF v0.3 knowledge bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install knp
+        run: go install github.com/georgebuilds/knopher/cmd/knp@v0.2.0
+      - name: Validate docs/knowledge and AGENTS.md links
+        run: |
+          "$(go env GOPATH)/bin/knp" --root docs/knowledge validate --strict --check-links-from AGENTS.md

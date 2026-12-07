@@ -1,16 +1,27 @@
-# agents.md — degu
+# AGENTS.md — degu
 
 Guidance for AI coding agents working on this repository.
+
+Repository documentation lives in the OKF v0.3 knowledge bundle at [docs/knowledge/index.md](docs/knowledge/index.md). Update the affected concept files in the same pull request whenever architecture, storage, API, media, or release details change.
+
+## Knowledge Bundle Map
+
+- [Bundle Index](docs/knowledge/index.md)
+- [Activity Log](docs/knowledge/log.md)
+- [Architecture](docs/knowledge/architecture.md)
+- [Storage and HTTP API](docs/knowledge/storage-and-api.md)
+- [Media, FFmpeg, and People](docs/knowledge/media-and-people.md)
+- [CI, Dependabot, and Releases](docs/knowledge/releases.md)
 
 ## What this project is
 
 **degu** is a **local-first media browser**: browse, search, preview, tag, A–B-loop, trim, and rename media files without uploading anything. It runs in two modes:
 
-- **App / server mode** (primary): a local Go server (`internal/server`) serves the SPA and all `/api/*` routes. Distributed as a **Wails desktop app** (`main.go`, macOS arm64) and a headless **CLI binary** (`cmd/degu/`, cross-platform). Tags and video loops are stored in a **SQLite database** (`internal/db`) next to the media root. The SPA auto-detects the server via `/api/info` on boot.
+- **App / server mode** (primary): a local Go server (`internal/server`) serves the SPA, local `/ffmpeg/*` WASM assets, and all `/api/*` routes. Distributed as a **Wails desktop app** (`main.go`, macOS arm64 / Linux x64 / Windows x64) and a headless **CLI binary** (`cmd/degu/`, cross-platform including Linux arm64). Tags, video loops, and people/face regions are stored in a **SQLite database** (`degu.db` via `internal/db`) next to the media root. The SPA auto-detects the server via `/api/info` on boot.
 
-- **Drop-on-drive mode** (FSA fallback): when no Go server is reachable, the SPA uses the browser's **File System Access API** to read the folder directly and writes tags to **`index.json`** at the root. Works in Chromium-based browsers with `showDirectoryPicker`.
+- **Drop-on-drive mode** (FSA fallback): when no Go server is reachable, the SPA uses the browser's **File System Access API** to read the folder directly and writes tags and video loops to **`index.json`** at the root. Works in Chromium-based browsers with `showDirectoryPicker`.
 
-Both modes share the same `index.json` on-disk format so a folder can be used in either mode interchangeably.
+Server mode offers a one-shot verified migration from legacy `index.json` into `degu.db` when opening an existing FSA folder for the first time.
 
 **Browser support for FSA mode:** Chromium-based browsers with `showDirectoryPicker` / `FileSystemDirectoryHandle` / `FileSystemFileHandle.move` / `showSaveFilePicker` and cross-origin isolation (for `@ffmpeg/core-mt`). Not Safari/Firefox.
 
@@ -21,12 +32,12 @@ Both modes share the same `index.json` on-disk format so a folder can be used in
 | UI | **Preact** 10 (`preact/hooks`, `preact/compat` for `memo`) |
 | Build | **Vite** 8, **TypeScript** |
 | Styling | **Tailwind CSS** v4 (`@tailwindcss/vite`), utility classes in JSX (`class=`) |
-| Output | **Single-file** bundle (`vite-plugin-singlefile`) — inlined JS/CSS in `dist/index.html`; embedded in the Go binary via `internal/server/embed.go` |
-| Video trim | **`@ffmpeg/ffmpeg`** + **`@ffmpeg/core-mt`** (CDN, version pinned in `video-trim-scope.ts`) + **`@ffmpeg/util`** |
+| Output | **Single-file** bundle (`vite-plugin-singlefile`) — inlined JS/CSS in `dist/index.html`; embedded alongside local `@ffmpeg/core-mt` assets in the Go binary via `scripts/build-embed.mjs` and `internal/server/embed.go` |
+| Video trim & scrub | **`@ffmpeg/ffmpeg`** + **`@ffmpeg/core-mt`** (served locally offline from `/ffmpeg/*` in desktop/server/dev mode; SHA-256-verified CDN fallback in standalone FSA mode, version + hashes pinned in `video-trim-scope.ts`) + **`@ffmpeg/util`** |
 | Tests | **Vitest** 4 (default `node`; component tests opt into `happy-dom` via `@vitest-environment` directive) + **`@testing-library/preact`** |
-| Go server | **Go 1.25**, stdlib `net/http` |
+| Go server | **Go 1.26**, stdlib `net/http` |
 | Database | **SQLite** via `modernc.org/sqlite` (pure Go, no CGO) |
-| Desktop app | **Wails v2** (macOS arm64 `WKWebView` wrapper) |
+| Desktop app | **Wails v2** (`v2.17.1`, native webview wrapper with per-root `SingleInstanceLock`) |
 
 ## Commands
 
@@ -37,6 +48,8 @@ npm run build        # tsc -b && vite build — must pass before finishing
 npm run preview      # serve production SPA bundle locally
 npm test             # Vitest run (CI mode)
 npm run test:watch   # Vitest watch
+go test -race ./...  # Go backend + desktop helper tests
+knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
 make tree-bootstrap  # Worktree setup: shared Go caches + node_modules (idempotent; also `npm run tree:bootstrap`)
 make tree-teardown   # Worktree cleanup: remove local artifacts, keep shared caches (also `npm run tree:teardown`)
 ```
@@ -131,8 +144,8 @@ src/
     normalize-filenames.ts # Plan + execute bulk substring removal in basenames; rewrites tag keys; flushes index
     scrub-metadata.ts   # Plan + execute strip / modify of EXIF + container metadata via ffmpeg.wasm
     ffmpeg-scrub.ts     # Thin ffmpeg-core wrapper: `-map_metadata -1 -c copy` (strip) or `-metadata k=v` (modify)
-    ffmpeg-trim.ts      # Lazy-load `@ffmpeg/core-mt` from CDN, run `-c copy` stream-copy trim
-    video-trim-scope.ts # FFmpeg core version pin + MAX_TRIM_INPUT_BYTES (~512 MiB)
+    ffmpeg-trim.ts      # Lazy-load `@ffmpeg/core-mt` locally from `/ffmpeg/*` (SHA-256-verified fallback for standalone FSA), run `-c copy` stream-copy trim
+    video-trim-scope.ts # FFmpeg core version + SHA-256 pins + MAX_TRIM_INPUT_BYTES (~512 MiB)
     video-trim-estimate.ts # Heuristic kept-bytes / saved-bytes estimate for UI
     video-ab-loop.ts    # `useVideoABLoop` hook + VIDEO_AB_LOOP_EPS (PreviewModal + ViewerPane)
     save-trimmed-video.ts  # Write trimmed blob to sibling folder, else `showSaveFilePicker`
@@ -195,7 +208,7 @@ The default start mode is configurable in `SettingsModal` and persisted by `sett
 ### Video loops and trim
 
 - Users save multiple **loops** per video (start/end times) from `PreviewModal`; `useVideoABLoop` constrains playback. Same hook powers loops pinned to `ViewerPane`.
-- **Trim export** (`-c copy` via `ffmpeg.wasm`, lazy-loaded from CDN) writes a sibling file when possible, else falls back to `showSaveFilePicker`. Stream-copy snaps cuts to keyframes; size limit is `MAX_TRIM_INPUT_BYTES` (~512 MiB).
+- **Trim export** (`-c copy` via `ffmpeg.wasm`, served locally offline from `/ffmpeg/*` in desktop/server mode, or via SHA-256-verified fallback in standalone FSA mode) writes a sibling file when possible, else falls back to `showSaveFilePicker`. Stream-copy snaps cuts to keyframes; size limit is `MAX_TRIM_INPUT_BYTES` (~512 MiB).
 
 ### Storage stats and filename normalization
 
@@ -223,10 +236,10 @@ When the Go server detects an importable legacy `index.json` at the connected ro
 
 1. **Match existing style:** Preact + hooks, Tailwind classes, no new UI framework.
 2. **Keep diffs focused** on the task; avoid drive-by refactors or unrelated files.
-3. **Do not add** markdown/docs files unless the user asks (this file and `README.md` are exceptions).
+3. **Update `AGENTS.md` and `docs/knowledge/`** in the same PR when changing architecture, storage, API, media workflows, or release pipelines; validate with `knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`.
 4. **File System Access** APIs are async; preserve cancellation patterns (`cancelled` flags in `useEffect`, `AbortSignal` for long scans/trim) where already used.
 5. **Pure helpers go in `src/lib/`** with a sibling `*.test.ts`. Component tests use `@testing-library/preact` and a per-file `/** @vitest-environment happy-dom */` directive.
-6. **Bumping the FFmpeg core version** requires changing `FFMPEG_CORE_MT_VERSION` in `video-trim-scope.ts` (which is also where the CDN URL in `ffmpeg-trim.ts` reads from).
+6. **Bumping the FFmpeg core version** requires updating `FFMPEG_CORE_MT_VERSION` and `FFMPEG_CORE_MT_SHA256` in `video-trim-scope.ts` (verified against `node_modules/@ffmpeg/core-mt` by `video-trim-scope.test.ts`).
 7. **StorageDriver contract**: new features that need filesystem or persistence access should go through the active driver (`getActiveDriver()`), not directly to FSA or fetch. Add optional capability flags to `DriverCapabilities` when a feature is HTTP-only.
 
 ## Testing

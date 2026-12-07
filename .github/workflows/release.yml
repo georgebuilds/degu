@@ -31,6 +31,14 @@ on:
         description: Build Windows x64
         type: boolean
         default: true
+      sign_mac:
+        description: Sign and notarize macOS binaries with Apple Developer ID (falls back to ad-hoc on failure)
+        type: boolean
+        default: true
+      sign_windows:
+        description: Sign Windows binaries with Azure Trusted Signing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,7 +80,9 @@ jobs:
   build_mac:
     needs: prepare
     if: ${{ inputs.build_mac }}
-    runs-on: macos-14 # Apple Silicon — same arch as the artifact.
+    runs-on: macos-15 # Apple Silicon — same arch as the artifact.
+    outputs:
+      mac_signed: ${{ steps.mac_signing.outputs.mac_signed }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -87,16 +97,18 @@ jobs:
           cache: npm
 
       # ====================================================================
-      # macOS Developer ID signing + Apple notarization
+      # macOS Developer ID signing + Apple notarization (graceful fallback)
       # ====================================================================
-      # Sign degu.app and degu-cli-* with a Developer ID Application
-      # certificate, then submit to Apple's notary service. Mirrors the
-      # gated Windows signing pattern in build_windows: when the seven
-      # APPLE_* / KEYCHAIN_PASSWORD secrets aren't all set, every sign /
-      # notarize step skips with a warning and the bundle ships ad-hoc
-      # signed (Gatekeeper then requires a one-time right-click → Open).
+      # When `sign_mac` is true and the seven APPLE_* / KEYCHAIN_PASSWORD
+      # secrets are all set, attempt to sign degu.app and degu-cli-* with a
+      # Developer ID Application certificate and notarize via notarytool.
+      # If `sign_mac` is false, secrets are missing, or cert import /
+      # signing / notarization fails (e.g. expired certificate or lapsed
+      # membership), cleanly fall back to ad-hoc signing so the macOS
+      # archive and .sha256 still build and publish, and report
+      # `mac_signed=false` for accurate release notes.
       #
-      # Required repo secrets:
+      # Required repo secrets (when sign_mac is true):
       #   APPLE_CERTIFICATE            - base64-encoded Developer ID .p12
       #   APPLE_CERTIFICATE_PASSWORD   - password for the .p12
       #   APPLE_SIGNING_IDENTITY       - e.g. "Developer ID Application: …"
@@ -107,6 +119,7 @@ jobs:
       - name: Detect Apple signing config
         id: signing
         env:
+          SIGN_MAC: ${{ inputs.sign_mac }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -115,7 +128,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
-          if [[ -n "$APPLE_CERTIFICATE" && -n "$APPLE_CERTIFICATE_PASSWORD" \
+          if [[ "$SIGN_MAC" != "true" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "macOS Developer ID signing disabled (sign_mac=$SIGN_MAC); will ad-hoc sign."
+          elif [[ -n "$APPLE_CERTIFICATE" && -n "$APPLE_CERTIFICATE_PASSWORD" \
              && -n "$APPLE_SIGNING_IDENTITY" && -n "$APPLE_ID" \
              && -n "$APPLE_PASSWORD" && -n "$APPLE_TEAM_ID" \
              && -n "$KEYCHAIN_PASSWORD" ]]; then
@@ -154,8 +170,27 @@ jobs:
           wails build -platform darwin/arm64 -trimpath \
             -ldflags "-s -w -X main.version=${VERSION}"
 
+      - name: Build degu-cli
+        run: |
+          mkdir -p release
+          node scripts/build-embed.mjs
+          go build -trimpath \
+            -ldflags "-s -w -X main.version=${VERSION}" \
+            -o "release/degu-cli-${TAG}-darwin-arm64" \
+            ./cmd/degu
+
+      - name: Verify built binaries
+        run: |
+          test -d build/bin/degu.app
+          test -x build/bin/degu.app/Contents/MacOS/degu
+          file build/bin/degu.app/Contents/MacOS/degu
+          test -x "release/degu-cli-${TAG}-darwin-arm64"
+          file "release/degu-cli-${TAG}-darwin-arm64"
+
       - name: Import signing certificate
+        id: import_cert
         if: steps.signing.outputs.enabled == 'true'
+        continue-on-error: true
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -163,6 +198,7 @@ jobs:
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
           CERT_PATH="$RUNNER_TEMP/cert.p12"
+          trap 'rm -f "$CERT_PATH"' EXIT
           echo -n "$APPLE_CERTIFICATE" | base64 --decode -o "$CERT_PATH"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
@@ -175,8 +211,10 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" \
             $(security list-keychains -d user | xargs)
 
-      - name: Sign degu.app
-        if: steps.signing.outputs.enabled == 'true'
+      - name: Sign degu.app and degu-cli (Developer ID)
+        id: sign_apple
+        if: steps.signing.outputs.enabled == 'true' && steps.import_cert.outcome == 'success'
+        continue-on-error: true
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -195,27 +233,6 @@ jobs:
             build/bin/degu.app
           /usr/bin/codesign --verify --strict --verbose=2 build/bin/degu.app
 
-      - name: Verify the bundle
-        run: |
-          test -d build/bin/degu.app
-          test -x build/bin/degu.app/Contents/MacOS/degu
-          file build/bin/degu.app/Contents/MacOS/degu
-          /usr/bin/codesign -dv --verbose=4 build/bin/degu.app 2>&1 | head -30
-
-      - name: Build degu-cli
-        run: |
-          mkdir -p release
-          node scripts/build-embed.mjs
-          go build -trimpath \
-            -ldflags "-s -w -X main.version=${VERSION}" \
-            -o "release/degu-cli-${TAG}-darwin-arm64" \
-            ./cmd/degu
-
-      - name: Sign degu-cli
-        if: steps.signing.outputs.enabled == 'true'
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: |
           /usr/bin/codesign --force --options runtime --timestamp \
             --sign "$APPLE_SIGNING_IDENTITY" \
             "release/degu-cli-${TAG}-darwin-arm64"
@@ -230,16 +247,20 @@ jobs:
       # time to roughly the slower of the two instead of summing them.
       #
       # We deliberately do this in one step rather than splitting the
-      # job in two: a second `runs-on: macos-14` job would re-run
+      # job in two: a second `runs-on: macos-15` job would re-run
       # checkout, setup-go, setup-node, npm ci, and the keychain import
       # (~60–90 s of duplicated setup). One step keeps the gain pure.
       - name: Notarize app and CLI in parallel
-        if: steps.signing.outputs.enabled == 'true'
+        id: notarize
+        if: steps.signing.outputs.enabled == 'true' && steps.sign_apple.outcome == 'success'
+        continue-on-error: true
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          trap 'rm -f "$RUNNER_TEMP/degu-notarize.zip" "$RUNNER_TEMP/degu-cli-notarize.zip"' EXIT
+
           # Zip both artifacts for upload. `ditto --keepParent` keeps
           # the .app directory inside the archive (notarytool requires
           # the bundle wrapper, not its loose contents). `--sequesterRsrc`
@@ -297,6 +318,37 @@ jobs:
           # notarization.
           xcrun stapler staple build/bin/degu.app
           xcrun stapler validate build/bin/degu.app
+
+      - name: Finalize macOS signing (ad-hoc fallback if needed)
+        id: mac_signing
+        env:
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+          IMPORT_OUTCOME: ${{ steps.import_cert.outcome }}
+          SIGN_OUTCOME: ${{ steps.sign_apple.outcome }}
+          NOTARIZE_OUTCOME: ${{ steps.notarize.outcome }}
+        run: |
+          if [[ "$SIGNING_ENABLED" == "true" && "$IMPORT_OUTCOME" == "success" && "$SIGN_OUTCOME" == "success" && "$NOTARIZE_OUTCOME" == "success" ]]; then
+            echo "mac_signed=true" >> "$GITHUB_OUTPUT"
+            echo "macOS Developer ID signing and Apple notarization succeeded."
+          else
+            if [[ "$SIGNING_ENABLED" == "true" ]]; then
+              echo "::warning::Apple signing/notarization failed (import=${IMPORT_OUTCOME}, sign=${SIGN_OUTCOME}, notarize=${NOTARIZE_OUTCOME}); falling back to ad-hoc signing."
+            fi
+            # Remove any partial stapled ticket before ad-hoc re-signing.
+            rm -f build/bin/degu.app/Contents/CodeResources
+            /usr/bin/codesign --force --deep --sign - build/bin/degu.app
+            /usr/bin/codesign --verify --strict --verbose=2 build/bin/degu.app
+            /usr/bin/codesign --force --sign - "release/degu-cli-${TAG}-darwin-arm64"
+            /usr/bin/codesign --verify --strict --verbose=2 "release/degu-cli-${TAG}-darwin-arm64"
+            echo "mac_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          /usr/bin/codesign -dv --verbose=4 build/bin/degu.app 2>&1 | head -30
+
+      - name: Clean up ephemeral keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12"
 
       # Order matters: zip + hash AFTER signing/notarization, never before.
       # The published .sha256 must cover the signed+stapled bytes; otherwise
@@ -408,6 +460,8 @@ jobs:
     needs: prepare
     if: ${{ inputs.build_windows }}
     runs-on: windows-2022
+    outputs:
+      windows_signed: ${{ steps.signing.outputs.enabled }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -442,14 +496,13 @@ jobs:
           cache: npm
 
       # ====================================================================
-      # Windows Authenticode signing — Azure Trusted Signing
+      # Windows Authenticode signing — Azure Trusted Signing (opt-in)
       # ====================================================================
-      # Sign degu.exe (Wails GUI) and degu-cli-*.exe (headless) if the five
-      # AZURE_* secrets are configured. Without them every sign/verify step
-      # below skips with a warning and the binaries ship unsigned, so this
-      # workflow stays runnable in forks and before signing is provisioned.
+      # Gated behind `inputs.sign_windows` (default: false) and the five
+      # AZURE_* secrets. By default Windows binaries ship unsigned so
+      # releases succeed without an active Azure Trusted Signing account.
       #
-      # Required setup on the Azure side (do this once, then forget):
+      # Required setup on the Azure side when re-enabling signing:
       #   1. Trusted Signing Account — any region; we hard-code the East US
       #      endpoint below to match the account.
       #   2. Certificate Profile — Public Trust, tied to a verified
@@ -467,17 +520,22 @@ jobs:
       - name: Detect Azure signing config
         id: signing
         env:
+          SIGN_WINDOWS: ${{ inputs.sign_windows }}
           AZ_TENANT: ${{ secrets.AZURE_TENANT_ID }}
           AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
+          AZ_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZ_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZ_PROFILE: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
         run: |
-          if [[ -n "$AZ_TENANT" && -n "$AZ_CLIENT" && -n "$AZ_ACCOUNT" && -n "$AZ_PROFILE" ]]; then
+          if [[ "$SIGN_WINDOWS" != "true" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Windows signing disabled (sign_windows=$SIGN_WINDOWS); Windows binaries will be published unsigned."
+          elif [[ -n "$AZ_TENANT" && -n "$AZ_CLIENT" && -n "$AZ_CLIENT_SECRET" && -n "$AZ_ACCOUNT" && -n "$AZ_PROFILE" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
             echo "Azure Trusted Signing configured."
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Azure Trusted Signing secrets not set; Windows binaries will be UNSIGNED."
+            echo "::warning::sign_windows=true but Azure Trusted Signing secrets are not all set; Windows binaries will be UNSIGNED."
           fi
 
       - name: Pre-build cleanup
@@ -507,7 +565,7 @@ jobs:
           file build/bin/degu.exe
 
       - name: Sign degu.exe (Azure Trusted Signing)
-        if: steps.signing.outputs.enabled == 'true'
+        if: inputs.sign_windows && steps.signing.outputs.enabled == 'true'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -544,7 +602,7 @@ jobs:
       # `Status: Valid` requires a verifiable cert chain AND an embedded
       # RFC-3161 timestamp from a trusted TSA.
       - name: Verify degu.exe signature
-        if: steps.signing.outputs.enabled == 'true'
+        if: inputs.sign_windows && steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $sig = Get-AuthenticodeSignature build/bin/degu.exe
@@ -578,7 +636,7 @@ jobs:
       # previous step; the `exe` filter ignores those and only signs the
       # newly built CLI binary.
       - name: Sign degu-cli (Azure Trusted Signing)
-        if: steps.signing.outputs.enabled == 'true'
+        if: inputs.sign_windows && steps.signing.outputs.enabled == 'true'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -596,7 +654,7 @@ jobs:
           exclude-interactive-browser-credential: true
 
       - name: Verify degu-cli signature
-        if: steps.signing.outputs.enabled == 'true'
+        if: inputs.sign_windows && steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $sig = Get-AuthenticodeSignature "release/degu-cli-$env:TAG-windows-amd64.exe"
@@ -634,42 +692,82 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.prepare.outputs.tag }}
       MAC_RESULT: ${{ needs.build_mac.result }}
+      MAC_SIGNED: ${{ needs.build_mac.outputs.mac_signed }}
       LINUX_RESULT: ${{ needs.build_linux.result }}
       WINDOWS_RESULT: ${{ needs.build_windows.result }}
+      WINDOWS_SIGNED: ${{ needs.build_windows.outputs.windows_signed }}
     steps:
       - uses: actions/checkout@v7
 
+      # Merge all platform artifacts into artifacts/ directly. Every filename
+      # includes its platform and architecture, so there are no collisions,
+      # and this avoids actions/download-artifact's single-artifact vs
+      # multi-artifact directory layout mismatch.
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+          merge-multiple: true
 
       - name: Inspect artifacts
-        run: find artifacts -type f | sort
+        run: |
+          find artifacts -type f | sort
+          if [[ -z "$(find artifacts -type f -print -quit)" ]]; then
+            echo "::error::No release assets were downloaded into artifacts/." >&2
+            exit 1
+          fi
 
       - name: Create release
         env:
           NOTES: ${{ inputs.notes }}
         run: |
+          mapfile -d '' -t ASSETS < <(find artifacts -type f -print0 | sort -z)
+          if [[ "${#ASSETS[@]}" -eq 0 ]]; then
+            echo "::error::No release assets found under artifacts/; refusing to publish an empty release." >&2
+            exit 1
+          fi
+
+          if [[ "$MAC_RESULT" == "success" && -z "$(find artifacts -type f -name '*darwin*' -print -quit)" ]]; then
+            echo "::error::build_mac succeeded but no darwin artifacts were found." >&2
+            exit 1
+          fi
+          if [[ "$LINUX_RESULT" == "success" && -z "$(find artifacts -type f -name '*linux*' -print -quit)" ]]; then
+            echo "::error::build_linux succeeded but no linux artifacts were found." >&2
+            exit 1
+          fi
+          if [[ "$WINDOWS_RESULT" == "success" && -z "$(find artifacts -type f -name '*windows*' -print -quit)" ]]; then
+            echo "::error::build_windows succeeded but no windows artifacts were found." >&2
+            exit 1
+          fi
+
           # Build a default body that mentions only the platforms that succeeded.
           BODY="# degu ${TAG}"$'\n\n'
-          BODY+="degu travels with your media. Drop the binary into the folder you want to browse, double-click, and it serves that folder — tags and SQLite DB live next to the binary."$'\n\n'
+          BODY+="degu travels with your media. Drop the binary into the folder you want to browse, double-click, and it serves that folder. Tags and the SQLite DB live next to the binary."$'\n\n'
           if [[ "$MAC_RESULT" == "success" ]]; then
             BODY+="## macOS (Apple Silicon)"$'\n\n'
             BODY+="1. Download \`degu-${TAG}-darwin-arm64.zip\` and unzip it."$'\n'
-            BODY+="2. Drop \`degu.app\` into your media folder and double-click. degu strictly serves the folder it lives in — putting it in /Applications means degu will try to serve /Applications, which is almost never what you want."$'\n'
-            BODY+="3. Signed with a Developer ID certificate and notarized by Apple — Gatekeeper opens it directly, no right-click workaround needed."$'\n\n'
+            BODY+="2. Drop \`degu.app\` into your media folder and double-click. degu strictly serves the folder it lives in; putting it in /Applications means degu will try to serve /Applications, which is almost never what you want."$'\n'
+            if [[ "$MAC_SIGNED" == "true" ]]; then
+              BODY+="3. Signed with a Developer ID certificate and notarized by Apple; Gatekeeper opens it directly with no workaround needed."$'\n\n'
+            else
+              BODY+="3. Ad-hoc signed (not notarized by Apple). After unzipping, clear the quarantine attribute before opening: \`xattr -cr degu.app\` (and \`xattr -cr degu-cli-${TAG}-darwin-arm64\` for the CLI), or right-click \`degu.app\` and choose Open."$'\n\n'
+            fi
           fi
           if [[ "$LINUX_RESULT" == "success" ]]; then
             BODY+="## Linux (x86_64 GUI + x86_64/arm64 CLI)"$'\n\n'
             BODY+="1. Download \`degu-${TAG}-linux-amd64.tar.gz\` and \`tar -xzf\` it into your media folder."$'\n'
-            BODY+="2. \`chmod +x degu && ./degu\` — serves the folder it lives in."$'\n'
+            BODY+="2. \`chmod +x degu && ./degu\` to serve the folder it lives in."$'\n'
             BODY+="   Requires \`libgtk-3\` and \`libwebkit2gtk-4.1\` (standard on Ubuntu 24.04+, Debian 13+, Fedora, Arch)."$'\n'
             BODY+="   Headless CLI binaries are also published for \`linux-amd64\` and \`linux-arm64\`."$'\n\n'
           fi
           if [[ "$WINDOWS_RESULT" == "success" ]]; then
             BODY+="## Windows (x64)"$'\n\n'
             BODY+="1. Download \`degu-${TAG}-windows-amd64.zip\` and unzip it into your media folder."$'\n'
-            BODY+="2. Double-click \`degu.exe\` — serves the folder it lives in. Requires WebView2 (preinstalled on Windows 11; Edge installs it on 10)."$'\n\n'
+            BODY+="2. Double-click \`degu.exe\` to serve the folder it lives in. Requires WebView2 (preinstalled on Windows 11; Edge installs it on 10)."$'\n'
+            if [[ "$WINDOWS_SIGNED" == "true" ]]; then
+              BODY+="3. Authenticode-signed via Azure Trusted Signing."$'\n\n'
+            else
+              BODY+="3. Unsigned build: Windows SmartScreen may show a warning on first launch (click \"More info\", then \"Run anyway\"). Verify downloads with the published \`.sha256\` checksum files."$'\n\n'
+            fi
           fi
           BODY+="## Headless CLI"$'\n\n'
           BODY+="\`degu-cli-*\` is the no-window flavour for SSH / serve-and-open-in-any-browser use. Drop it next to your media or pass an explicit path:"$'\n'
@@ -680,14 +778,6 @@ jobs:
           BODY+="\`\`\`"$'\n'
 
           FINAL="${NOTES:-$BODY}"
-          gh release create "$TAG" --title "$TAG" --notes "$FINAL"
-
-          # Each build job uploads its release/ directory as an artifact named
-          # after the platform; download-artifact lays them out as
-          # artifacts/<platform>/<files>. Glob each platform separately so a
-          # missing one is just a no-op.
-          for plat in mac linux windows; do
-            if compgen -G "artifacts/${plat}/*" > /dev/null; then
-              gh release upload "$TAG" artifacts/${plat}/* --clobber
-            fi
-          done
+          echo "Publishing ${#ASSETS[@]} release asset(s):"
+          printf '  %s\n' "${ASSETS[@]}"
+          gh release create "$TAG" --title "$TAG" --notes "$FINAL" "${ASSETS[@]}"

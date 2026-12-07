@@ -26,13 +26,14 @@ Every pull request and push to `main` runs three jobs under top-level `permissio
 
 ## Release Pipeline (`.github/workflows/release.yml`)
 
-Triggered via `workflow_dispatch` with semver inputs (`major`, `minor`, `patch`) and per-platform toggles.
+Triggered via `workflow_dispatch` with semver inputs (`major`, `minor`, `patch`), per-platform build toggles (`build_mac`, `build_linux`, `build_windows`), and signing toggles (`sign_mac` default `true`, `sign_windows` default `false`).
 
 - **Least-Privilege Permissions:** Top-level `permissions: contents: read`; `contents: write` is scoped strictly to the final `release` job that creates the GitHub Release and uploads artifacts.
 - **Wails CLI Alignment:** All platform build jobs pin `github.com/wailsapp/wails/v2/cmd/wails@v2.17.1` to match `go.mod` (`v2.17.1`).
-- **macOS (`macos-14`, Apple Silicon):** Builds `degu.app` and `degu-cli-*-darwin-arm64` with embedded SPA + `/ffmpeg/*` assets, signs inside-out with Developer ID Application certificates, notarizes both in parallel via `notarytool`, staples `degu.app`, archives via `ditto --sequesterRsrc`, and publishes `.sha256` sidecars.
+- **macOS (`macos-15`, Apple Silicon):** Builds `degu.app` and `degu-cli-*-darwin-arm64` with embedded SPA + `/ffmpeg/*` assets. When `sign_mac` is `true` and Apple secrets are set, it attempts Developer ID inside-out signing, parallel `notarytool` notarization, and stapling. If `sign_mac` is `false`, secrets are missing, or cert import / signing / notarization fails, the job cleanly falls back to ad-hoc signing (`codesign --force --deep --sign -`), archives via `ditto --sequesterRsrc`, publishes `.sha256` sidecars, and exposes `mac_signed=true|false` so release notes either confirm Apple notarization or provide `xattr -cr` instructions.
 - **Linux (`ubuntu-24.04`):** Installs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`, builds the Wails GUI with `-tags webkit2_41` (`linux/amd64`), and builds pure-Go (`CGO_ENABLED=0`) headless CLI binaries for both `linux/amd64` and `linux/arm64` with `.sha256` sidecars.
-- **Windows (`windows-2022`):** Builds `degu.exe` and `degu-cli-*-windows-amd64.exe`, signs both via `azure/artifact-signing-action` pinned to commit SHA `c7ab2a863ab5f9a846ddb8265964877ef296ee82` (`v2.0.0`), verifies `Get-AuthenticodeSignature` status `Valid`, and publishes `.zip` and `.sha256` artifacts.
+- **Windows (`windows-2022`):** Builds `degu.exe` and `degu-cli-*-windows-amd64.exe` and publishes `.zip` and `.sha256` artifacts. Authenticode signing via `azure/artifact-signing-action` pinned to commit SHA `c7ab2a863ab5f9a846ddb8265964877ef296ee82` (`v2.0.0`) plus `Get-AuthenticodeSignature` verification is opt-in via `sign_windows: true` (default `false`); `windows_signed=true|false` drives accurate release notes.
+- **Asset Collection & Release Guard:** The `release` job downloads all platform artifacts with `merge-multiple: true`, collects every file under `artifacts/` via `find`, verifies non-zero assets and per-platform presence for every succeeded build job before calling `gh release create`, and attaches all assets directly so an empty release cannot be published.
 - **CLI Self-Update (`internal/api/selfupdate.go`):** Headless CLI binaries check `/api/check-update` and apply verified updates via `/api/apply-update` by verifying the downloaded binary against its `.sha256` sidecar before atomic replacement.
 
 ## Related

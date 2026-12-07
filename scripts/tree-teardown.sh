@@ -20,5 +20,6 @@ find "$ROOT" -path "$ROOT/.git" -prune -o \( -type f -o -type l \) -name '*.out'
 # Remove worktree-local compiled Go / Wails binaries and staged embed output.
 rm -rf -- "$ROOT/bin" "$ROOT/build/bin" "$ROOT/frontend"
 rm -f -- "$ROOT/degu" "$ROOT/degu.exe" "$ROOT/internal/server/static/index.html"
+rm -rf -- "$ROOT/internal/server/static/ffmpeg"
 
 printf 'degu worktree teardown complete (shared Go and npm caches preserved).\n'

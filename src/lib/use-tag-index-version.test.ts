@@ -56,7 +56,9 @@ describe('useTagIndexVersion', () => {
   it('unsubscribes on unmount', () => {
     const { unmount } = renderHook(() => useTagIndexVersion())
     expect(listeners.size).toBe(1)
-    unmount()
+    act(() => {
+      unmount()
+    })
     expect(listeners.size).toBe(0)
   })
 })

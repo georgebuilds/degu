@@ -305,3 +305,152 @@ func TestItoa(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveRejectsReservedHiddenAndNonMediaPaths(t *testing.T) {
+	root := t.TempDir()
+	d := moveTestDB(t, root)
+	for _, name := range []string{"a.jpg", ".env", "index.json", "note.txt", "config.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := httptest.NewServer(MoveHandler(root, d))
+	defer srv.Close()
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"move degu.db", `{"from":"degu.db","to":"stolen.jpg"}`},
+		{"move into degu.db", `{"from":"a.jpg","to":"degu.db"}`},
+		{"move index.json", `{"from":"index.json","to":"a2.jpg"}`},
+		{"move into index.json", `{"from":"a.jpg","to":"index.json"}`},
+		{"move .env", `{"from":".env","to":"env.jpg"}`},
+		{"move into .env", `{"from":"a.jpg","to":".env"}`},
+		{"move non-media txt", `{"from":"note.txt","to":"note2.txt"}`},
+		{"move non-media json", `{"from":"config.json","to":"config2.json"}`},
+		{"rename media to non-media", `{"from":"a.jpg","to":"a.json"}`},
+	}
+	for _, tc := range cases {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/move", bytes.NewBufferString(tc.body))
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: got %d, want 403", tc.name, res.StatusCode)
+		}
+	}
+}
+
+func TestMoveUpdatesFaceRegionsForFilesAndFolders(t *testing.T) {
+	root := t.TempDir()
+	d := moveTestDB(t, root)
+	ctx := context.Background()
+
+	if err := os.WriteFile(filepath.Join(root, "solo.jpg"), []byte("S"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Include a non-ASCII directory name to verify rune-safe SQLite substr.
+	if err := os.MkdirAll(filepath.Join(root, "café_trip"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "café_trip", "group.jpg"), []byte("G"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "caféxtrip"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "caféxtrip", "other.jpg"), []byte("O"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	person, err := db.CreatePerson(ctx, d, "Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateFaceRegion(ctx, d, db.FaceRegion{
+		RelPath:  "solo.jpg",
+		PersonID: &person.ID,
+		Source:   "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateFaceRegion(ctx, d, db.FaceRegion{
+		RelPath:  "café_trip/group.jpg",
+		PersonID: &person.ID,
+		Source:   "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateFaceRegion(ctx, d, db.FaceRegion{
+		RelPath:  "caféxtrip/other.jpg",
+		PersonID: &person.ID,
+		Source:   "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTagState(ctx, d, &db.TagState{
+		Tags: map[string][]string{
+			"café_trip/group.jpg": {"vacation"},
+			"caféxtrip/other.jpg": {"untouched"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(MoveHandler(root, d))
+	defer srv.Close()
+
+	// 1. Single file rename updates face_region.
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/move",
+		bytes.NewBufferString(`{"from":"solo.jpg","to":"solo-renamed.jpg"}`))
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("file move status: got %d, want 200", res.StatusCode)
+	}
+	oldFaces, err := db.ListFaceRegions(ctx, d, "solo.jpg")
+	if err != nil || len(oldFaces) != 0 {
+		t.Errorf("old face regions should be empty: %v (err=%v)", oldFaces, err)
+	}
+	newFaces, err := db.ListFaceRegions(ctx, d, "solo-renamed.jpg")
+	if err != nil || len(newFaces) != 1 {
+		t.Errorf("new face regions: got %v (err=%v), want 1", newFaces, err)
+	}
+
+	// 2. Folder rename updates tags and face_region for nested files without touching siblings.
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/move",
+		bytes.NewBufferString(`{"from":"café_trip","to":"summer"}`))
+	res, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("folder move status: got %d, want 200", res.StatusCode)
+	}
+	movedFaces, err := db.ListFaceRegions(ctx, d, "summer/group.jpg")
+	if err != nil || len(movedFaces) != 1 {
+		t.Errorf("moved folder face regions: got %v (err=%v), want 1", movedFaces, err)
+	}
+	siblingFaces, err := db.ListFaceRegions(ctx, d, "caféxtrip/other.jpg")
+	if err != nil || len(siblingFaces) != 1 {
+		t.Errorf("sibling folder face regions should be untouched: got %v (err=%v)", siblingFaces, err)
+	}
+	state, err := db.LoadTagState(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state.Tags["summer/group.jpg"]; len(got) != 1 || got[0] != "vacation" {
+		t.Errorf("folder move tags: got %v", state.Tags)
+	}
+	if got := state.Tags["caféxtrip/other.jpg"]; len(got) != 1 || got[0] != "untouched" {
+		t.Errorf("sibling folder tags altered: got %v", state.Tags)
+	}
+}

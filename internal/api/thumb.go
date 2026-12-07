@@ -6,23 +6,35 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
-// ThumbHandler returns a 256-px thumbnail for the file at /api/thumb/{path}.
+var errThumbUnsupported = errors.New("thumbnail generation unavailable for this file format")
+
+// ThumbHandler returns a 256-px (or ?w=N, up to 1024-px) PNG thumbnail for the
+// media file at /api/thumb/{path}.
 //
-// macOS-only for now: shells out to qlmanage(1) which returns the same image
-// Finder/QuickLook would render — works for all media types macOS knows about
-// (images, video, even some PDF/RAW). Cached on disk in the user cache dir,
-// keyed by content fingerprint (path + size + mtime) so renames re-use the
-// same thumbnail and edits invalidate it.
+// Only servable, non-reserved media files are allowed. On macOS, qlmanage(1) is
+// used when available; on all platforms (and as a fallback), common images are
+// decoded and resized in pure Go, and ffmpeg is used if present on PATH for
+// video or additional image formats. Results are cached on disk under
+// os.UserCacheDir keyed by path + size + mtime + width, and served with ETag +
+// Cache-Control: no-cache so edits or scrubs invalidate immediately.
 func ThumbHandler(root string) http.Handler {
 	const prefix = "/api/thumb/"
 	cache := newThumbCache()
@@ -38,6 +50,11 @@ func ThumbHandler(root string) http.Handler {
 			writeJSONError(w, http.StatusForbidden, err.Error())
 			return
 		}
+		base := strings.ToLower(filepath.Base(abs))
+		if isReservedFilename(base) || !isServableExt(strings.ToLower(filepath.Ext(abs))) {
+			writeJSONError(w, http.StatusNotFound, "thumb: "+rel)
+			return
+		}
 		info, err := os.Stat(abs)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -45,6 +62,10 @@ func ThumbHandler(root string) http.Handler {
 				return
 			}
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if info.IsDir() {
+			writeJSONError(w, http.StatusBadRequest, "thumb: is a directory")
 			return
 		}
 
@@ -58,8 +79,13 @@ func ThumbHandler(root string) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 
+		key := cache.key(abs, info, size)
 		thumbPath, err := cache.get(ctx, abs, info, size)
 		if err != nil {
+			if errors.Is(err, errThumbUnsupported) {
+				writeJSONError(w, http.StatusNotImplemented, "thumb: "+err.Error())
+				return
+			}
 			writeJSONError(w, http.StatusInternalServerError, "thumb: "+err.Error())
 			return
 		}
@@ -70,25 +96,26 @@ func ThumbHandler(root string) http.Handler {
 			return
 		}
 		defer f.Close()
-		thumbInfo, err := f.Stat()
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
 		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("ETag", `"`+key+`"`)
+		// Allow caching while requiring ETag/Last-Modified revalidation so
+		// edited or metadata-scrubbed files at the same path refresh cleanly.
+		w.Header().Set("Cache-Control", "no-cache")
 		// See file.go: relax the SPA-shell CORP for media-style bytes.
 		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
-		http.ServeContent(w, r, "thumb.png", thumbInfo.ModTime(), f)
+		http.ServeContent(w, r, "thumb.png", info.ModTime(), f)
 	})
 }
 
 // thumbCache serialises concurrent generation for the same file via per-key
-// singleflight, and stores results under os.UserCacheDir.
+// singleflight, bounds total concurrent generation workers with a semaphore,
+// and stores results under os.UserCacheDir.
 type thumbCache struct {
-	dir   string
-	mu    sync.Mutex
-	inFly map[string]*thumbCall
+	dir      string
+	sem      chan struct{}
+	generate func(ctx context.Context, src, out string, size int) error
+	mu       sync.Mutex
+	inFly    map[string]*thumbCall
 }
 
 type thumbCall struct {
@@ -104,7 +131,22 @@ func newThumbCache() *thumbCache {
 	}
 	dir := filepath.Join(base, "com.georgebuilds.degu", "thumbs")
 	_ = os.MkdirAll(dir, 0o755)
-	return &thumbCache{dir: dir, inFly: map[string]*thumbCall{}}
+	return newThumbCacheWith(dir, runtime.NumCPU(), generateThumbnail)
+}
+
+func newThumbCacheWith(dir string, maxConcurrent int, gen func(ctx context.Context, src, out string, size int) error) *thumbCache {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	if gen == nil {
+		gen = generateThumbnail
+	}
+	return &thumbCache{
+		dir:      dir,
+		sem:      make(chan struct{}, maxConcurrent),
+		generate: gen,
+		inFly:    map[string]*thumbCall{},
+	}
 }
 
 func (c *thumbCache) key(absPath string, info os.FileInfo, size int) string {
@@ -144,7 +186,16 @@ func (c *thumbCache) get(ctx context.Context, absPath string, info os.FileInfo, 
 		// own timeout so other waiters still get the result.
 		genCtx, genCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer genCancel()
-		err := generateThumbnail(genCtx, absPath, out, size)
+
+		var err error
+		select {
+		case c.sem <- struct{}{}:
+			err = c.generate(genCtx, absPath, out, size)
+			<-c.sem
+		case <-genCtx.Done():
+			err = genCtx.Err()
+		}
+
 		c.mu.Lock()
 		if err != nil {
 			call.err = err
@@ -163,12 +214,45 @@ func (c *thumbCache) get(ctx context.Context, absPath string, info os.FileInfo, 
 	}
 }
 
-// generateThumbnail invokes qlmanage(1) and renames its output into place.
+// generateThumbnail produces a PNG thumbnail at out (fitting within size x size)
+// using the best backend available on the current platform:
+//  1. macOS QuickLook (`qlmanage`) when running on darwin and present on PATH.
+//  2. Pure-Go image decoding/resizing (JPEG, PNG, GIF).
+//  3. External `ffmpeg` CLI when available on PATH (videos and additional formats).
 //
-// qlmanage writes to a directory we control: <out>.dir/<basename>.png. We
-// then move that into the cache slot so a partial run never leaves a
-// half-written cache file.
+// Returns errThumbUnsupported when no backend can decode src.
 func generateThumbnail(ctx context.Context, src, out string, size int) error {
+	if runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath("qlmanage"); err == nil {
+			if qlErr := generateThumbnailQLManage(ctx, src, out, size); qlErr == nil {
+				return nil
+			}
+		}
+	}
+
+	if err := generateThumbnailGoImage(src, out, size); err == nil {
+		return nil
+	} else if !errors.Is(err, image.ErrFormat) {
+		// Fall through to ffmpeg if a corrupted/unusual file cannot be decoded
+		// by stdlib, otherwise report unsupported when ffmpeg is unavailable.
+		if _, lpErr := exec.LookPath("ffmpeg"); lpErr != nil {
+			return err
+		}
+	}
+
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		if ffErr := generateThumbnailFFmpeg(ctx, src, out, size); ffErr == nil {
+			return nil
+		}
+	}
+
+	return errThumbUnsupported
+}
+
+// generateThumbnailQLManage invokes qlmanage(1) and renames its output into
+// place. Passes "--" before src to prevent flag injection on filenames starting
+// with "-".
+func generateThumbnailQLManage(ctx context.Context, src, out string, size int) error {
 	tmpDir, err := os.MkdirTemp(filepath.Dir(out), "ql-*")
 	if err != nil {
 		return err
@@ -179,6 +263,7 @@ func generateThumbnail(ctx context.Context, src, out string, size int) error {
 		"-t",
 		"-s", strconv.Itoa(size),
 		"-o", tmpDir,
+		"--",
 		src,
 	)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -197,7 +282,166 @@ func generateThumbnail(ctx context.Context, src, out string, size int) error {
 	return os.Rename(produced, out)
 }
 
-// 1x1 transparent PNG. Hand-encoded to avoid pulling image/png.
+// generateThumbnailGoImage decodes common raster image formats (JPEG, PNG, GIF)
+// in pure Go, scales down preserving aspect ratio to fit within size x size,
+// and atomically writes a PNG to out.
+func generateThumbnailGoImage(src, out string, size int) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return err
+	}
+
+	resized := resizeToFit(img, size)
+
+	tmp, err := os.CreateTemp(filepath.Dir(out), "thumb-*.png")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
+
+	if err := png.Encode(tmp, resized); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpPath, out); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+// resizeToFit scales img down to fit inside a maxDim x maxDim square while
+// preserving aspect ratio. Images already within maxDim are returned as-is.
+func resizeToFit(img image.Image, maxDim int) image.Image {
+	b := img.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= 0 || sh <= 0 || maxDim <= 0 || (sw <= maxDim && sh <= maxDim) {
+		return img
+	}
+	var tw, th int
+	if sw >= sh {
+		tw = maxDim
+		th = int(math.Round(float64(sh) * float64(maxDim) / float64(sw)))
+	} else {
+		th = maxDim
+		tw = int(math.Round(float64(sw) * float64(maxDim) / float64(sh)))
+	}
+	if tw < 1 {
+		tw = 1
+	}
+	if th < 1 {
+		th = 1
+	}
+
+	dst := image.NewNRGBA(image.Rect(0, 0, tw, th))
+	xRatio := float64(sw) / float64(tw)
+	yRatio := float64(sh) / float64(th)
+
+	for y := 0; y < th; y++ {
+		sy := (float64(y)+0.5)*yRatio - 0.5
+		if sy < 0 {
+			sy = 0
+		}
+		y0 := int(math.Floor(sy))
+		y1 := y0 + 1
+		if y1 >= sh {
+			y1 = sh - 1
+		}
+		fy := sy - float64(y0)
+		for x := 0; x < tw; x++ {
+			sx := (float64(x)+0.5)*xRatio - 0.5
+			if sx < 0 {
+				sx = 0
+			}
+			x0 := int(math.Floor(sx))
+			x1 := x0 + 1
+			if x1 >= sw {
+				x1 = sw - 1
+			}
+			fx := sx - float64(x0)
+
+			c00 := color.NRGBAModel.Convert(img.At(b.Min.X+x0, b.Min.Y+y0)).(color.NRGBA)
+			c10 := color.NRGBAModel.Convert(img.At(b.Min.X+x1, b.Min.Y+y0)).(color.NRGBA)
+			c01 := color.NRGBAModel.Convert(img.At(b.Min.X+x0, b.Min.Y+y1)).(color.NRGBA)
+			c11 := color.NRGBAModel.Convert(img.At(b.Min.X+x1, b.Min.Y+y1)).(color.NRGBA)
+
+			dst.SetNRGBA(x, y, color.NRGBA{
+				R: bilerp(c00.R, c10.R, c01.R, c11.R, fx, fy),
+				G: bilerp(c00.G, c10.G, c01.G, c11.G, fx, fy),
+				B: bilerp(c00.B, c10.B, c01.B, c11.B, fx, fy),
+				A: bilerp(c00.A, c10.A, c01.A, c11.A, fx, fy),
+			})
+		}
+	}
+	return dst
+}
+
+func bilerp(c00, c10, c01, c11 uint8, fx, fy float64) uint8 {
+	top := float64(c00)*(1-fx) + float64(c10)*fx
+	bot := float64(c01)*(1-fx) + float64(c11)*fx
+	v := math.Round(top*(1-fy) + bot*fy)
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return uint8(v)
+}
+
+// generateThumbnailFFmpeg extracts a single scaled PNG frame via ffmpeg.
+func generateThumbnailFFmpeg(ctx context.Context, src, out string, size int) error {
+	tmpDir, err := os.MkdirTemp(filepath.Dir(out), "ff-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	produced := filepath.Join(tmpDir, "frame.png")
+	scaleFilter := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", size, size)
+
+	run := func(seek bool) error {
+		args := []string{"-v", "error", "-y"}
+		if seek {
+			args = append(args, "-ss", "00:00:01")
+		}
+		args = append(args, "-i", src, "-frames:v", "1", "-vf", scaleFilter, "-f", "image2", produced)
+		cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("ffmpeg failed: %w (%s)", err, string(output))
+		}
+		fi, err := os.Stat(produced)
+		if err != nil || fi.Size() == 0 {
+			return errors.New("ffmpeg produced no output")
+		}
+		return nil
+	}
+
+	isVideo := mediaKind(src) == "video"
+	if isVideo {
+		if err := run(true); err == nil {
+			return os.Rename(produced, out)
+		}
+	}
+	if err := run(false); err != nil {
+		return err
+	}
+	return os.Rename(produced, out)
+}
+
+// 1x1 transparent PNG placeholder.
 var transparentPNG = []byte{
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
 	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,

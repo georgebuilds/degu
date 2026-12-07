@@ -33,7 +33,7 @@ install: cli
 	@echo "==> installed to $${HOME}/.local/bin/degu"
 
 clean:
-	@rm -rf bin dist build/bin internal/server/static/index.html
+	@rm -rf bin dist build/bin internal/server/static/index.html internal/server/static/ffmpeg
 
 tree-bootstrap: ## Prepare a git worktree (Go caches/modules + frontend node_modules)
 	@./scripts/tree-bootstrap.sh

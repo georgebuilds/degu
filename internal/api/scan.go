@@ -51,9 +51,10 @@ func mediaKind(name string) string {
 	return ""
 }
 
-// isServableExt reports whether GET /api/file/ is allowed to stream a file
-// with the given (lowercase, leading-dot) extension. Media + index.json only;
-// everything else returns 404 to avoid leaking existence.
+// isServableExt reports whether GET /api/file/, /api/thumb/, /api/save/, and
+// /api/move are allowed to operate on a file with the given (lowercase,
+// leading-dot) extension. Media files only; everything else is refused to avoid
+// reading, modifying, or leaking arbitrary non-media files under root.
 func isServableExt(ext string) bool {
 	if _, ok := videoExts[ext]; ok {
 		return true
@@ -64,7 +65,7 @@ func isServableExt(ext string) bool {
 	if _, ok := audioExts[ext]; ok {
 		return true
 	}
-	return ext == ".json"
+	return false
 }
 
 // isReservedFilename reports whether a (lowercased) basename refers to one of

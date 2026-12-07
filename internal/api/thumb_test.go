@@ -3,12 +3,18 @@ package api
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -383,5 +389,249 @@ func TestGenerateThumbnailRealImage(t *testing.T) {
 	fi, err := os.Stat(out)
 	if err != nil || fi.Size() == 0 {
 		t.Fatalf("output missing or empty: %v", err)
+	}
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x % 256), G: uint8(y % 256), B: 120, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func makeTestJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 200, G: 100, B: 50, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestThumbRejectsReservedAndNonMediaFiles(t *testing.T) {
+	root := t.TempDir()
+	files := []string{".env", "degu.db", "degu.db-wal", "index.json", "index.json.bak", "secrets.json", "notes.txt"}
+	for _, name := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("secret"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "dir.jpg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(ThumbHandler(root))
+	defer srv.Close()
+
+	for _, name := range files {
+		res, err := srv.Client().Get(srv.URL + "/api/thumb/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET /api/thumb/%s: got %d, want 404", name, res.StatusCode)
+		}
+	}
+
+	res, err := srv.Client().Get(srv.URL + "/api/thumb/dir.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("GET /api/thumb/dir.jpg: got %d, want 400", res.StatusCode)
+	}
+}
+
+func TestThumbPureGoCrossPlatformResizeAndDashFilename(t *testing.T) {
+	root := t.TempDir()
+	// Also exercise leading-dash filename safety (no flag injection).
+	jpgPath := filepath.Join(root, "-photo.jpg")
+	if err := os.WriteFile(jpgPath, makeTestJPEG(t, 400, 200), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pngPath := filepath.Join(root, "tall.png")
+	if err := os.WriteFile(pngPath, makeTestPNG(t, 120, 240), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(ThumbHandler(root))
+	defer srv.Close()
+
+	// Wide JPEG resized to w=100 -> 100x50.
+	res, err := srv.Client().Get(srv.URL + "/api/thumb/-photo.jpg?w=100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(res.Body)
+	res.Body.Close()
+	if err != nil {
+		t.Fatalf("decode thumb PNG: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", res.StatusCode)
+	}
+	if b := img.Bounds(); b.Dx() != 100 || b.Dy() != 50 {
+		t.Errorf("wide thumb size: got %dx%d, want 100x50", b.Dx(), b.Dy())
+	}
+
+	// Tall PNG resized to w=80 -> 40x80.
+	res, err = srv.Client().Get(srv.URL + "/api/thumb/tall.png?w=80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err = png.Decode(res.Body)
+	res.Body.Close()
+	if err != nil {
+		t.Fatalf("decode tall thumb PNG: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 40 || b.Dy() != 80 {
+		t.Errorf("tall thumb size: got %dx%d, want 40x80", b.Dx(), b.Dy())
+	}
+}
+
+func TestThumbCacheValidationAndInvalidationOnEdit(t *testing.T) {
+	root := t.TempDir()
+	imgPath := filepath.Join(root, "edit.png")
+	if err := os.WriteFile(imgPath, makeTestPNG(t, 64, 64), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(ThumbHandler(root))
+	defer srv.Close()
+
+	res1, err := srv.Client().Get(srv.URL + "/api/thumb/edit.png?w=64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1.Body.Close()
+	if res1.StatusCode != http.StatusOK {
+		t.Fatalf("first fetch: got %d, want 200", res1.StatusCode)
+	}
+	if cc := res1.Header.Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("Cache-Control: got %q, want no-cache", cc)
+	}
+	etag1 := res1.Header.Get("ETag")
+	if etag1 == "" {
+		t.Fatalf("ETag missing")
+	}
+
+	// Matching If-None-Match yields 304 Not Modified.
+	req304, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/thumb/edit.png?w=64", nil)
+	req304.Header.Set("If-None-Match", etag1)
+	res304, err := srv.Client().Do(req304)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res304.Body.Close()
+	if res304.StatusCode != http.StatusNotModified {
+		t.Errorf("conditional fetch: got %d, want 304", res304.StatusCode)
+	}
+
+	// Overwrite the image (different size + mtime) -> ETag must change and return 200.
+	if err := os.WriteFile(imgPath, makeTestPNG(t, 80, 40), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(5 * time.Second)
+	_ = os.Chtimes(imgPath, future, future)
+
+	req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/thumb/edit.png?w=64", nil)
+	req2.Header.Set("If-None-Match", etag1)
+	res2, err := srv.Client().Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		t.Errorf("post-edit fetch with old ETag: got %d, want 200", res2.StatusCode)
+	}
+	if etag2 := res2.Header.Get("ETag"); etag2 == "" || etag2 == etag1 {
+		t.Errorf("post-edit ETag should change: old=%q new=%q", etag1, etag2)
+	}
+}
+
+func TestThumbUnsupportedFormatReturns501WithoutTools(t *testing.T) {
+	t.Setenv("PATH", "")
+	root := t.TempDir()
+	// Undecodable video bytes with no qlmanage/ffmpeg on PATH.
+	if err := os.WriteFile(filepath.Join(root, "clip.mp4"), []byte("not-a-real-mp4"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(ThumbHandler(root))
+	defer srv.Close()
+
+	res, err := srv.Client().Get(srv.URL + "/api/thumb/clip.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotImplemented {
+		t.Errorf("status: got %d, want 501", res.StatusCode)
+	}
+}
+
+func TestThumbCacheBoundsConcurrency(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := t.TempDir()
+	const maxConc = 2
+	const total = 6
+
+	var active atomic.Int32
+	var peak atomic.Int32
+
+	c := newThumbCacheWith(cacheDir, maxConc, func(ctx context.Context, src, out string, size int) error {
+		cur := active.Add(1)
+		for {
+			prev := peak.Load()
+			if cur <= prev || peak.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(30 * time.Millisecond)
+		active.Add(-1)
+		return os.WriteFile(out, transparentPNG, 0o644)
+	})
+
+	var wg sync.WaitGroup
+	errs := make(chan error, total)
+	for i := 0; i < total; i++ {
+		p := filepath.Join(root, "f"+string(rune('a'+i))+".png")
+		if err := os.WriteFile(p, transparentPNG, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wg.Add(1)
+		go func(path string, fi os.FileInfo) {
+			defer wg.Done()
+			if _, err := c.get(context.Background(), path, fi, 64); err != nil {
+				errs <- err
+			}
+		}(p, info)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("get failed: %v", err)
+	}
+	if got := peak.Load(); got > maxConc {
+		t.Errorf("peak concurrent thumbnail generations: got %d, want <= %d", got, maxConc)
 	}
 }

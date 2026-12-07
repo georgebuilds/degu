@@ -43,7 +43,7 @@ func New(cfg Config) *Server {
 	_, indexErr := fs.Stat(sub, "index.html")
 	return &Server{
 		cfg:         cfg,
-		static:      http.FileServerFS(sub),
+		static:      withStaticContentTypes(http.FileServerFS(sub)),
 		bundleReady: indexErr == nil,
 	}
 }
@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	mux.Handle("/api/", s.originGuard(apiMux))
+	mux.Handle("/ffmpeg/", s.static)
 
 	if s.bundleReady {
 		mux.Handle("/", s.static)
@@ -182,6 +183,20 @@ func noCacheHTML(next http.Handler) http.Handler {
 		p := r.URL.Path
 		if p == "/" || strings.HasSuffix(p, ".html") || strings.HasSuffix(p, ".htm") {
 			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withStaticContentTypes pins MIME types for embedded JS and WASM assets so
+// Windows/minimal containers cannot mis-serve /ffmpeg/*.wasm or *.js.
+func withStaticContentTypes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, ".wasm"):
+			w.Header().Set("Content-Type", "application/wasm")
+		case strings.HasSuffix(r.URL.Path, ".js"):
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		}
 		next.ServeHTTP(w, r)
 	})

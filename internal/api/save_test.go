@@ -98,6 +98,17 @@ func TestSaveRejectsUnsupportedExtension(t *testing.T) {
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("status: got %d, want 400 (unsupported ext)", res.StatusCode)
 	}
+
+	reqJSON, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/save/config.json",
+		strings.NewReader(`{"a":1}`))
+	resJSON, err := srv.Client().Do(reqJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resJSON.Body.Close()
+	if resJSON.StatusCode != http.StatusBadRequest {
+		t.Errorf("PUT /api/save/config.json: got %d, want 400 (.json must not be servable)", resJSON.StatusCode)
+	}
 }
 
 func TestSaveResponseIncludesPathAndSize(t *testing.T) {

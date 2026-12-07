@@ -1,0 +1,36 @@
+---
+type: "reference"
+title: "Media, FFmpeg, and People"
+tags: ["media", "ffmpeg", "thumbnails", "people", "metadata"]
+status: "stable"
+generated:
+  by: "human:george"
+  at: "2026-12-07T00:00:00Z"
+---
+
+# Media, FFmpeg, and People
+
+`degu` organizes local media workflows into four modes hosted by `AppShell` and `ModeRail` (`src/components/AppShell.tsx`): **Triage** (default), **Library**, **Tags**, and **People**.
+
+## Offline FFmpeg WASM (Video Trim and Metadata Scrubbing)
+
+- **Shared Loader (`src/lib/ffmpeg-trim.ts`, `src/lib/video-trim-scope.ts`):** Lazy-loads `@ffmpeg/core-mt` (`0.12.10`) once and shares the worker across video trimming and metadata scrubbing.
+- **Local-First Offline Execution:** In Wails desktop, headless CLI server, and Vite dev/preview modes, `loadFFmpegCoreAssetURLs` fetches `/ffmpeg/ffmpeg-core.js`, `/ffmpeg/ffmpeg-core.wasm`, and `/ffmpeg/ffmpeg-core.worker.js` directly from the local server with zero external CDN requests.
+- **SRI-Verified Standalone FSA Fallback:** When running the standalone single-file `dist/index.html` without sibling `/ffmpeg/*` assets (e.g. `file:` protocol), `loadFFmpegCoreAssetURLs` falls back to jsDelivr only after verifying every asset's SHA-256 digest via `crypto.subtle.digest` against `FFMPEG_CORE_MT_SHA256` (validated against `node_modules/@ffmpeg/core-mt` in `src/lib/video-trim-scope.test.ts`).
+- **Stream-Copy Trim (`trimVideoStreamCopy`):** Runs `-c copy` keyframe-snapped cuts up to `MAX_TRIM_INPUT_BYTES` (512 MiB) and exports to a sibling file via `/api/save/` or `showSaveFilePicker`.
+- **Scrub Metadata (`src/components/ScrubMetadataModal.tsx`, `src/lib/scrub-metadata.ts`, `src/lib/ffmpeg-scrub.ts`):** Strips EXIF and container metadata (`-map_metadata -1 -c copy`) across single or multiple files, or edits container metadata fields (`-metadata key=value -c copy`, video-only in v1), overwriting the target via `createWritable` / `/api/save/?overwrite=1`.
+
+## Cross-Platform Thumbnailing (`internal/api/thumb.go`)
+
+- **Platform Backends:** Uses macOS `qlmanage` (with `--` before the source path to prevent flag injection) when running on darwin; falls back on all platforms to pure-Go decoding and bilinear downscaling for JPEG, PNG, and GIF, and to external `ffmpeg` on `PATH` for videos and additional formats. Returns `501 Not Implemented` when no decoder is available for a format rather than `500`.
+- **Concurrency and Caching:** Per-key singleflight deduplicates identical requests while a `runtime.NumCPU()` semaphore bounds total concurrent thumbnail workers. Disk cache keys hash `path + size + mtime + width`. Responses emit `ETag: "<key>"` and `Cache-Control: no-cache` so browsers revalidate via `If-None-Match` (`304`) and immediately refresh thumbnails after edits or metadata scrubs.
+
+## People Mode and Manual Face Regions
+
+- **Manual Face Tagging (`PeopleScreen.tsx`, `FaceOverlay.tsx`, `src/lib/people.ts`):** Server/desktop mode supports creating, renaming, and deleting people, drawing normalized (`x`, `y`, `w`, `h`) face-region boxes over image previews, assigning them to people, and browsing all images tagged to a person. Face tagging is strictly manual; there is no automated face recognition or clustering.
+- **Lifecycle Integrity:** Deleting or renaming media files or folders automatically cleans up or rewrites `face_region.rel_path` rows in `degu.db`.
+
+## Related
+
+- [Architecture](architecture.md)
+- [Storage and HTTP API](storage-and-api.md)

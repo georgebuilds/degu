@@ -13,6 +13,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"log"
@@ -83,7 +85,7 @@ func main() {
 			WindowIsTranslucent:  false,
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "com.georgebuilds.degu",
+			UniqueId: singleInstanceID(root),
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
 				// Wails brings the existing window forward automatically when
 				// this callback is set; an explicit show is not required.
@@ -170,4 +172,17 @@ func bundleHomeDirFor(exe string) string {
 		return ""
 	}
 	return dir
+}
+
+// singleInstanceID keys Wails' SingleInstanceLock by a stable hash of the
+// canonical media root path so multiple media folders or drives can be browsed
+// simultaneously while relaunching the same folder still focuses its window.
+func singleInstanceID(root string) string {
+	canon := filepath.Clean(root)
+	if resolved, err := filepath.EvalSymlinks(canon); err == nil {
+		canon = resolved
+	}
+	canon = filepath.ToSlash(canon)
+	sum := sha256.Sum256([]byte(canon))
+	return "com.georgebuilds.degu." + hex.EncodeToString(sum[:])[:12]
 }

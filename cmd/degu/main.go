@@ -79,14 +79,7 @@ func main() {
 		SelfUpdate:        true,
 	})
 
-	httpServer := &http.Server{
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      5 * time.Minute,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    1 << 20,
-	}
+	httpServer := newHTTPServer(srv.Handler())
 
 	url := fmt.Sprintf("http://%s/", addr)
 	fmt.Printf("degu %s\n", buildVersion())
@@ -136,6 +129,19 @@ func resolveRoot(arg string) (string, error) {
 		return "", fmt.Errorf("%q is not a directory", abs)
 	}
 	return abs, nil
+}
+
+func newHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler: handler,
+		// Bound header reads against Slowloris without imposing a global
+		// ReadTimeout that would abort large (up to 4 GiB) video saves to
+		// /api/save/.
+		ReadHeaderTimeout: 15 * time.Second,
+		WriteTimeout:      5 * time.Minute,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 }
 
 func listen(host string, startPort int) (net.Listener, string, error) {

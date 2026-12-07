@@ -1,5 +1,5 @@
 /** @vitest-environment happy-dom */
-import { render, cleanup } from '@testing-library/preact'
+import { act, render, cleanup } from '@testing-library/preact'
 import { h } from 'preact'
 import { useRef } from 'preact/hooks'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -117,7 +117,9 @@ describe('useFocusTrap', () => {
     const { rerender } = render(h(Trap, { active: true }))
     expect(document.activeElement).toBe(byId('first'))
 
-    rerender(h(Trap, { active: false }))
+    act(() => {
+      rerender(h(Trap, { active: false }))
+    })
     expect(document.activeElement).toBe(opener)
     opener.remove()
   })

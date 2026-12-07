@@ -143,7 +143,7 @@ func handleFileDelete(r *http.Request, w http.ResponseWriter, d *sql.DB, abs, re
 }
 
 func deleteTagRowsForPath(ctx context.Context, d *sql.DB, rel string, isDir bool) error {
-	tables := []string{"file_tag", "last_reviewed", "video_loop"}
+	tables := []string{"file_tag", "last_reviewed", "video_loop", "face_region"}
 	for _, table := range tables {
 		if _, err := d.ExecContext(ctx, "DELETE FROM "+table+" WHERE rel_path = ?", rel); err != nil {
 			return err

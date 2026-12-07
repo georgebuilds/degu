@@ -41,6 +41,12 @@ func TestPeopleCRUD(t *testing.T) {
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create: got %d, want 201", res.StatusCode)
 	}
+	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("create Content-Type: got %q, want application/json", ct)
+	}
+	if cc := res.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("create Cache-Control: got %q, want no-store", cc)
+	}
 	var alice db.Person
 	json.NewDecoder(res.Body).Decode(&alice)
 	res.Body.Close()
@@ -118,6 +124,12 @@ func TestFacesCRUD(t *testing.T) {
 	}
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("create face: got %d, want 201", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("create face Content-Type: got %q, want application/json", ct)
+	}
+	if cc := res.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("create face Cache-Control: got %q, want no-store", cc)
 	}
 	var region db.FaceRegion
 	json.NewDecoder(res.Body).Decode(&region)

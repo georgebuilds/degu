@@ -3,11 +3,13 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -361,5 +363,72 @@ func TestImportLegacyIndex_ProgressEvents(t *testing.T) {
 	last := events[len(events)-1]
 	if last.Phase != "done" || last.Done != 200 {
 		t.Errorf("last event = %+v, want {done 200 200}", last)
+	}
+}
+
+func TestOpenDirectoryWithSpecialURICharacters(t *testing.T) {
+	base := t.TempDir()
+	// Folder names with '#', '?', '%', and spaces previously broke the raw
+	// "file:" + path + "?" DSN concatenation.
+	dir := filepath.Join(base, "photos #1?v=2%20test")
+	ctx := context.Background()
+
+	d, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("Open(%q): %v", dir, err)
+	}
+	defer d.Close()
+
+	if err := SaveTagState(ctx, d, &TagState{
+		Tags: map[string][]string{"a.jpg": {"ok"}},
+	}); err != nil {
+		t.Fatalf("SaveTagState: %v", err)
+	}
+	state, err := LoadTagState(ctx, d)
+	if err != nil {
+		t.Fatalf("LoadTagState: %v", err)
+	}
+	if got := state.Tags["a.jpg"]; len(got) != 1 || got[0] != "ok" {
+		t.Errorf("round-trip tags: got %v, want [ok]", got)
+	}
+	// Confirm the DB file was created inside the actual directory (not truncated at '#' or '?').
+	if _, err := os.Stat(filepath.Join(dir, DBFilename)); err != nil {
+		t.Errorf("degu.db missing at expected path: %v", err)
+	}
+}
+
+func TestSQLiteFileURI(t *testing.T) {
+	q := url.Values{}
+	q.Set("_pragma", "foreign_keys(on)")
+
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "unix special chars",
+			in:   "/tmp/a#b?c%20/degu.db",
+			want: "file:///tmp/a%23b%3Fc%2520/degu.db?_pragma=foreign_keys%28on%29",
+		},
+		{
+			name: "windows drive letter",
+			in:   `C:\Users\me\a#b?c\degu.db`,
+			want: "file:///C:/Users/me/a%23b%3Fc/degu.db?_pragma=foreign_keys%28on%29",
+		},
+		{
+			name: "windows UNC share",
+			in:   `\\nas\photos\trip#1\degu.db`,
+			want: "file://nas/photos/trip%231/degu.db?_pragma=foreign_keys%28on%29",
+		},
+	}
+	for _, tc := range cases {
+		got := sqliteFileURI(tc.in, q)
+		if got != tc.want {
+			t.Errorf("%s: sqliteFileURI(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+		if strings.Contains(strings.SplitN(got, "?", 2)[0], "#") {
+			t.Errorf("%s: unescaped '#' in URI path: %q", tc.name, got)
+		}
 	}
 }

@@ -167,3 +167,23 @@ func TestInfoIncludesRoot(t *testing.T) {
 		t.Errorf("body missing version: %s", body)
 	}
 }
+
+func TestWithStaticContentTypes(t *testing.T) {
+	okHandler := withStaticContentTypes(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	cases := map[string]string{
+		"/ffmpeg/ffmpeg-core.wasm":      "application/wasm",
+		"/ffmpeg/ffmpeg-core.js":        "text/javascript; charset=utf-8",
+		"/ffmpeg/ffmpeg-core.worker.js": "text/javascript; charset=utf-8",
+	}
+	for path, want := range cases {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		okHandler.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Content-Type"); got != want {
+			t.Errorf("%s Content-Type: got %q, want %q", path, got, want)
+		}
+	}
+}

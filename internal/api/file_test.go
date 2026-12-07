@@ -260,3 +260,102 @@ func TestMimeByExt(t *testing.T) {
 	// Unknown extension falls through to the stdlib mime db (may be "").
 	_ = mimeByExt("/x/a.unknownext")
 }
+
+func TestFileRejectsArbitraryJSONReadAndDelete(t *testing.T) {
+	root := t.TempDir()
+	jsonPath := filepath.Join(root, "config.json")
+	if err := os.WriteFile(jsonPath, []byte(`{"secret":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(FileHandler(root, nil))
+	defer srv.Close()
+
+	res, err := srv.Client().Get(srv.URL + "/api/file/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /api/file/config.json: got %d, want 404", res.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/file/config.json", nil)
+	res, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("DELETE /api/file/config.json: got %d, want 404", res.StatusCode)
+	}
+	if _, err := os.Stat(jsonPath); err != nil {
+		t.Errorf("config.json should remain intact: %v", err)
+	}
+}
+
+func TestFileDeleteCleansUpFaceRegions(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	d, err := db.Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	if err := os.WriteFile(filepath.Join(root, "a.jpg"), []byte("A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "empty_sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	person, err := db.CreatePerson(ctx, d, "Bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"a.jpg", "keep.jpg", "empty_sub/old.jpg"} {
+		if _, err := db.CreateFaceRegion(ctx, d, db.FaceRegion{
+			RelPath:  rel,
+			PersonID: &person.ID,
+			Source:   "manual",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := httptest.NewServer(FileHandler(root, d))
+	defer srv.Close()
+
+	// Delete file -> deletes its face_region rows.
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/file/a.jpg", nil)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE a.jpg: got %d, want 200", res.StatusCode)
+	}
+	if regions, err := db.ListFaceRegions(ctx, d, "a.jpg"); err != nil || len(regions) != 0 {
+		t.Errorf("face_region for deleted file should be empty: %v (err=%v)", regions, err)
+	}
+
+	// Delete empty dir -> deletes face_region rows under that prefix.
+	req, _ = http.NewRequest(http.MethodDelete, srv.URL+"/api/file/empty_sub", nil)
+	res, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE empty_sub: got %d, want 200", res.StatusCode)
+	}
+	if regions, err := db.ListFaceRegions(ctx, d, "empty_sub/old.jpg"); err != nil || len(regions) != 0 {
+		t.Errorf("face_region under deleted dir should be empty: %v (err=%v)", regions, err)
+	}
+
+	// Unrelated file face_region survives.
+	if regions, err := db.ListFaceRegions(ctx, d, "keep.jpg"); err != nil || len(regions) != 1 {
+		t.Errorf("unrelated face_region should survive: %v (err=%v)", regions, err)
+	}
+}

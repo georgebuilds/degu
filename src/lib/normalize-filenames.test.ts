@@ -310,4 +310,46 @@ describe('runNormalizeFilenames', () => {
     ])
     expect(fileHandle.move).toHaveBeenCalledWith('ation.jpg')
   })
+
+  it('skips Windows reserved DOS device names as skippedInvalid', async () => {
+    mockCollectAllMediaRelativePaths.mockResolvedValue([
+      'IMG_CON.jpg',
+      'IMG_nul.mp4',
+      'IMG_COM1.png',
+    ])
+    const root = makeDir('root', [
+      makeFile('IMG_CON.jpg'),
+      makeFile('IMG_nul.mp4'),
+      makeFile('IMG_COM1.png'),
+    ])
+
+    const report = await runNormalizeFilenames(
+      root as unknown as FileSystemDirectoryHandle,
+      ['IMG_']
+    )
+
+    expect(report.renamed).toBe(0)
+    expect(report.skippedInvalid).toBe(3)
+    expect(report.failed).toHaveLength(0)
+  })
+
+  it('reports case-variant sibling collisions on case-sensitive filesystems instead of dropping them', async () => {
+    mockCollectAllMediaRelativePaths.mockResolvedValue([
+      'photo_tmp.jpg',
+      'PHOTO_tmp.jpg',
+    ])
+    const root = makeDir('root', [
+      makeFile('photo_tmp.jpg'),
+      makeFile('PHOTO_tmp.jpg'),
+    ])
+
+    const report = await runNormalizeFilenames(
+      root as unknown as FileSystemDirectoryHandle,
+      ['_tmp']
+    )
+
+    expect(report.renamed).toBe(1)
+    expect(report.skippedCollision).toBe(1)
+    expect(report.renamed + report.skippedCollision + report.unchanged + report.skippedInvalid + report.failed.length).toBe(2)
+  })
 })

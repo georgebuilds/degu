@@ -331,6 +331,7 @@ export function PreviewModal({
     if (!isTopOfStack) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       if (keyboardTargetIsEditable(e.target)) return
       if (e.key === 'ArrowLeft' && onNavigateSibling) {
         e.preventDefault()

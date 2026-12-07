@@ -17,7 +17,8 @@ import {
   setActiveDriver,
   type StorageDriver,
 } from './lib/storage-driver.ts'
-import { flushTagIndexBeacon, initTagIndex } from './lib/tags.ts'
+import { subscribeBeforeCloseFlush } from './lib/desktop-runtime.ts'
+import { flushPendingTagIndex, flushTagIndexBeacon, initTagIndex } from './lib/tags.ts'
 
 /**
  * Boot phases:
@@ -123,7 +124,11 @@ export function App() {
       void flushTagIndexBeacon().catch(() => {})
     }
     window.addEventListener('pagehide', onHide)
-    return () => window.removeEventListener('pagehide', onHide)
+    const unsubBeforeClose = subscribeBeforeCloseFlush(() => flushPendingTagIndex())
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      unsubBeforeClose()
+    }
   }, [])
 
   if (phase.kind === 'detecting') {

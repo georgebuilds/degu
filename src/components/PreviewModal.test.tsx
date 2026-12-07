@@ -192,4 +192,30 @@ describe('PreviewModal', () => {
 
     expect(onApply).toHaveBeenCalledWith('fresh')
   })
+
+  it('ignores modified ArrowLeft/ArrowRight shortcuts such as Cmd+Left and Ctrl+Right', () => {
+    const onNavigateSibling = vi.fn()
+    render(
+      <PreviewModal
+        fileHandle={mockImageFileHandle('x.jpg')}
+        kind="image"
+        tagStorageKey="x.jpg"
+        tags={[]}
+        onApplyFrequentTag={vi.fn()}
+        onClose={vi.fn()}
+        onNavigateSibling={onNavigateSibling}
+        fileSizeBytes={100}
+        fileName="x.jpg"
+        saveDirectoryHandle={null}
+      />
+    )
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft', metaKey: true })
+    fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true })
+    expect(onNavigateSibling).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(onNavigateSibling).toHaveBeenCalledWith(1)
+  })
 })

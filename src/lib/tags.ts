@@ -124,6 +124,27 @@ export async function flushTagIndexBeacon(): Promise<void> {
 }
 
 /**
+ * Flush only if a debounced or in-flight tag save is currently pending.
+ * Used by the Wails desktop `degu:before-close` handshake so quitting with
+ * recent edits persists them without issuing unnecessary writes when clean.
+ */
+export async function flushPendingTagIndex(): Promise<void> {
+  if (loadState !== 'loaded') return
+  let hadTimer = false
+  if (saveTimer !== null) {
+    hadTimer = true
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  if (hadTimer || pendingSave) {
+    await triggerSave()
+  }
+  while (inFlightSave) {
+    await inFlightSave
+  }
+}
+
+/**
  * Load the current tag state via the active storage driver.
  *
  * Requires `setActiveDriver` to have been called first (the boot sequence in

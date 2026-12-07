@@ -1,51 +1,114 @@
-export type TrimSaveLocation = 'currentFolder' | 'saveAsPicker'
+export type TrimSaveLocation = 'currentFolder' | 'saveAsPicker' | 'download'
+
+const MAX_AUTO_NUMBER_ATTEMPTS = 999
+
+function numberedFilename(name: string, index: number): string {
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0) return `${name}-${index}`
+  return `${name.slice(0, dot)}-${index}${name.slice(dot)}`
+}
+
+async function fileExistsInDir(
+  dir: FileSystemDirectoryHandle,
+  name: string
+): Promise<boolean> {
+  try {
+    await dir.getFileHandle(name, { create: false })
+    return true
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'NotFoundError') {
+      return false
+    }
+    throw err
+  }
+}
+
+async function writeToDirectory(
+  dir: FileSystemDirectoryHandle,
+  name: string,
+  blob: Blob
+): Promise<boolean> {
+  try {
+    const fh = await dir.getFileHandle(name, { create: true })
+    const w = await fh.createWritable()
+    try {
+      await w.write(blob)
+    } finally {
+      await w.close()
+    }
+    return true
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'NotAllowedError') {
+      // Permission revoked between check and write — let caller fall back.
+      return false
+    }
+    throw err
+  }
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): boolean {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return false
+  }
+  const url = URL.createObjectURL(blob)
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.style.display = 'none'
+    document.body?.appendChild(a)
+    a.click()
+    a.remove()
+    return true
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
 
 /**
- * Write a trimmed video blob: try sibling folder (no extra picker), else Save As.
+ * Write a trimmed video blob:
+ * 1. When `directoryHandle` is available and `suggestedName` does not exist, write directly.
+ * 2. If `suggestedName` already exists and `showSaveFilePicker` is unavailable (Wails
+ *    macOS/Linux webviews, Safari, Firefox), pick the first unused numbered sibling name
+ *    (e.g. `clip.trimmed-2.mp4`) and write to `directoryHandle`.
+ * 3. Otherwise use `showSaveFilePicker` when supported, or fall back to a browser
+ *    `<a download>` blob download.
  */
 export async function saveTrimmedVideoBlob(
   blob: Blob,
   suggestedName: string,
   directoryHandle: FileSystemDirectoryHandle | null
 ): Promise<TrimSaveLocation> {
+  const hasSavePicker =
+    typeof window !== 'undefined' && 'showSaveFilePicker' in window
+
   if (directoryHandle) {
-    let shouldCreate = false
-    try {
-      await directoryHandle.getFileHandle(suggestedName, { create: false })
-      // File exists — fall through to picker to avoid silent overwrite
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'NotFoundError') {
-        shouldCreate = true
-      } else {
-        throw err
-      }
-    }
-    if (shouldCreate) {
-      try {
-        const fh = await directoryHandle.getFileHandle(suggestedName, {
-          create: true,
-        })
-        const w = await fh.createWritable()
-        try {
-          await w.write(blob)
-        } finally {
-          await w.close()
-        }
+    const exists = await fileExistsInDir(directoryHandle, suggestedName)
+    if (!exists) {
+      if (await writeToDirectory(directoryHandle, suggestedName, blob)) {
         return 'currentFolder'
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'NotAllowedError') {
-          // Permission revoked between check and write — let caller fall back to picker.
-          // Don't throw; the user explicitly opted into "save next to source" and a re-grant via the picker is the natural recovery.
-        } else {
-          throw err
+      }
+    } else if (!hasSavePicker) {
+      for (let n = 2; n <= MAX_AUTO_NUMBER_ATTEMPTS; n++) {
+        const candidate = numberedFilename(suggestedName, n)
+        if (!(await fileExistsInDir(directoryHandle, candidate))) {
+          if (await writeToDirectory(directoryHandle, candidate, blob)) {
+            return 'currentFolder'
+          }
+          break
         }
       }
     }
   }
-  if (!('showSaveFilePicker' in window)) {
+
+  if (!hasSavePicker) {
+    if (triggerBlobDownload(blob, suggestedName)) {
+      return 'download'
+    }
     throw new Error('Saving is not supported in this browser.')
   }
-  const win = window as Window & {
+
+  const win = window as unknown as Window & {
     showSaveFilePicker: (
       options?: {
         suggestedName?: string

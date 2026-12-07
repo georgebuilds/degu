@@ -4,6 +4,7 @@ import type { AggregateTagsProgress } from '../lib/root-tag-index'
 import { ProgressBar } from './ProgressBar.tsx'
 import { tagColor } from '../lib/tag-color'
 import { checkForUpdate, applyUpdate, type CheckUpdateResponse } from '../lib/api-client'
+import { openExternalURL } from '../lib/desktop-runtime'
 
 export type TagCount = { tag: string; count: number }
 
@@ -403,6 +404,11 @@ function UpdateFooter({
               target="_blank"
               rel="noopener noreferrer"
               title="Download manually"
+              onClick={e => {
+                if (state.releaseUrl && openExternalURL(state.releaseUrl)) {
+                  e.preventDefault()
+                }
+              }}
             >
               ↓
             </a>
@@ -468,6 +474,9 @@ function UpdateFooter({
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Download manually"
+                  onClick={e => {
+                    if (openExternalURL(href)) e.preventDefault()
+                  }}
                 >
                   ↓
                 </a>
@@ -494,6 +503,9 @@ function UpdateFooter({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={e => {
+                if (openExternalURL(href)) e.preventDefault()
+              }}
             >
               Download
             </a>

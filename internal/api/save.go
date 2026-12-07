@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -43,6 +44,7 @@ func SaveHandler(root string) http.Handler {
 			return
 		}
 		overwrite := r.URL.Query().Get("overwrite") == "1"
+		var existingMode fs.FileMode
 		if !overwrite {
 			if _, err := os.Stat(abs); err == nil {
 				writeJSONError(w, http.StatusConflict, "save: file exists")
@@ -51,6 +53,8 @@ func SaveHandler(root string) http.Handler {
 				writeJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
+		} else if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() {
+			existingMode = fi.Mode().Perm()
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -82,6 +86,13 @@ func SaveHandler(root string) http.Handler {
 				writeJSONError(w, http.StatusInternalServerError, err.Error())
 			}
 			return
+		}
+		if runtime.GOOS != "windows" {
+			targetMode := fs.FileMode(0o644)
+			if existingMode != 0 {
+				targetMode = existingMode
+			}
+			_ = os.Chmod(tmpPath, targetMode)
 		}
 		if err := os.Rename(tmpPath, abs); err != nil {
 			cleanup()

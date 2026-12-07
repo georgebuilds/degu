@@ -135,6 +135,35 @@ func TestCompareSemver(t *testing.T) {
 	}
 }
 
+func TestCheckUpdate_SelfUpdateSelectsCLIAssetURL(t *testing.T) {
+	suffix := cliAssetSuffix()
+	if suffix == "" {
+		t.Skip("unsupported platform")
+	}
+	guiAsset := "degu-v0.2.0" + currentPlatformSuffix()
+	cliAsset := "degu-cli-v0.2.0" + suffix
+	uc := CheckUpdateHandler("0.1.0").
+		WithSelfUpdate(true).
+		WithReleaseFetcher(func(context.Context) (githubRelease, error) {
+			return githubRelease{
+				TagName: "v0.2.0",
+				HTMLURL: "https://example.test/releases/v0.2.0",
+				Assets: []githubReleaseAsset{
+					{Name: guiAsset, DownloadURL: "https://example.test/" + guiAsset},
+					{Name: cliAsset, DownloadURL: "https://example.test/" + cliAsset},
+					{Name: cliAsset + ".sha256", DownloadURL: "https://example.test/" + cliAsset + ".sha256"},
+				},
+			}, nil
+		})
+	rec := httptest.NewRecorder()
+	uc.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/check-update", nil))
+	got := decodeUpdateResp(t, rec)
+	wantURL := "https://example.test/" + cliAsset
+	if got.AssetURL != wantURL {
+		t.Fatalf("AssetURL = %q, want %q (CLI mode must link to CLI binary, not GUI archive)", got.AssetURL, wantURL)
+	}
+}
+
 // currentPlatformSuffix mirrors assetPatternForCurrentPlatform so a
 // supported-triple runner gets a non-empty AssetURL during the test.
 func currentPlatformSuffix() string {

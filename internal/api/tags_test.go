@@ -118,3 +118,33 @@ func TestEmptyStateReturnsObjects(t *testing.T) {
 		}
 	}
 }
+
+func TestTagsPostBeaconRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	d, err := db.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	srv := httptest.NewServer(TagsHandler(d))
+	defer srv.Close()
+
+	body := `{"tags":{"beacon.jpg":["saved"]},"videoLoops":{},"tagCreatedAt":{},"lastReviewed":{}}`
+	res, err := srv.Client().Post(srv.URL+"/api/tags", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/tags status: got %d, want 200", res.StatusCode)
+	}
+
+	state, err := db.LoadTagState(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state.Tags["beacon.jpg"]; len(got) != 1 || got[0] != "saved" {
+		t.Errorf("POST /api/tags did not persist: %v", state.Tags)
+	}
+}

@@ -166,6 +166,38 @@ func TestInfoIncludesRoot(t *testing.T) {
 	if !strings.Contains(body, `"version":"1.2.3"`) {
 		t.Errorf("body missing version: %s", body)
 	}
+	if strings.Contains(body, `"mediaBaseUrl"`) {
+		t.Errorf("body should omit empty mediaBaseUrl: %s", body)
+	}
+
+	srv2 := New(Config{Root: "/tmp/photos", Version: "1.2.3", MediaBaseURL: "http://127.0.0.1:43210/tok"})
+	rec2 := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(rec2, httptest.NewRequest("GET", "/api/info", nil))
+	if !strings.Contains(rec2.Body.String(), `"mediaBaseUrl":"http://127.0.0.1:43210/tok"`) {
+		t.Errorf("body missing mediaBaseUrl: %s", rec2.Body.String())
+	}
+}
+
+func TestOriginGuardAllowsIPv6LoopbackAndPostTags(t *testing.T) {
+	dir := t.TempDir()
+	d, err := db.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	srv := New(Config{Root: dir, Version: "test", DB: d, Port: 7878, EnableOriginGuard: true})
+	h := srv.Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/tags", strings.NewReader(`{"tags":{"a.jpg":["ok"]}}`))
+	req.Host = "[::1]:7878"
+	req.Header.Set("Origin", "http://[::1]:7878")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("IPv6 loopback POST /api/tags: got %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestWithStaticContentTypes(t *testing.T) {
@@ -174,9 +206,8 @@ func TestWithStaticContentTypes(t *testing.T) {
 	}))
 
 	cases := map[string]string{
-		"/ffmpeg/ffmpeg-core.wasm":      "application/wasm",
-		"/ffmpeg/ffmpeg-core.js":        "text/javascript; charset=utf-8",
-		"/ffmpeg/ffmpeg-core.worker.js": "text/javascript; charset=utf-8",
+		"/ffmpeg/ffmpeg-core.wasm": "application/wasm",
+		"/ffmpeg/ffmpeg-core.js":   "text/javascript; charset=utf-8",
 	}
 	for path, want := range cases {
 		req := httptest.NewRequest(http.MethodGet, path, nil)

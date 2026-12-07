@@ -21,3 +21,15 @@ func TestNewHTTPServerTimeoutsAllowLargeUploads(t *testing.T) {
 		t.Errorf("IdleTimeout: got %v, want 120s", srv.IdleTimeout)
 	}
 }
+
+func TestListenSupportsIPv6Loopback(t *testing.T) {
+	l, addr, err := listen("::1", 0)
+	if err != nil {
+		// Some IPv4-only CI/container environments lack IPv6 loopback.
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer l.Close()
+	if addr != "[::1]:0" {
+		t.Errorf("listen(::1, 0) addr = %q, want [::1]:0", addr)
+	}
+}

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -12,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -341,13 +342,26 @@ func TestThumbInvalidWidthFallsBackToDefault(t *testing.T) {
 	}
 }
 
-func TestGenerateThumbnailPlaceholderForUnrenderable(t *testing.T) {
+var transparentPNG = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+	0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+	0x42, 0x60, 0x82,
+}
+
+func TestGenerateThumbnailUnsupportedDoesNotCacheBlankPlaceholder(t *testing.T) {
 	if !thumbQLManageWorks(t) {
 		t.Skip("qlmanage not available or not runnable in this environment")
 	}
 	root := t.TempDir()
-	// A .txt file qlmanage typically produces no PNG for; generateThumbnail
-	// must then write the transparent placeholder so the SPA gets a 200.
+	// An empty file cannot be decoded by qlmanage, Go image, or ffmpeg;
+	// generateThumbnail must return errThumbUnsupported instead of caching a
+	// 1x1 blank PNG that would poison future fallback attempts.
 	src := filepath.Join(root, "empty.bin")
 	if err := os.WriteFile(src, []byte{}, 0o644); err != nil {
 		t.Fatal(err)
@@ -356,18 +370,11 @@ func TestGenerateThumbnailPlaceholderForUnrenderable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	err := generateThumbnail(ctx, src, out, 256)
-	if err != nil {
-		// Some environments kill qlmanage on an unrenderable input rather
-		// than letting it exit 0-with-no-output; that's an env quirk, not a
-		// code defect. The placeholder branch is exercised only when qlmanage
-		// returns success without producing a PNG.
-		if strings.Contains(err.Error(), "killed") {
-			t.Skipf("qlmanage killed on unrenderable input: %v", err)
-		}
-		t.Fatalf("generateThumbnail: %v", err)
+	if !errors.Is(err, errThumbUnsupported) {
+		t.Fatalf("generateThumbnail: got %v, want errThumbUnsupported", err)
 	}
-	if _, err := os.Stat(out); err != nil {
-		t.Fatalf("output not written: %v", err)
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("output should not have been cached for unrenderable input (statErr=%v)", statErr)
 	}
 }
 
@@ -633,5 +640,51 @@ func TestThumbCacheBoundsConcurrency(t *testing.T) {
 	}
 	if got := peak.Load(); got > maxConc {
 		t.Errorf("peak concurrent thumbnail generations: got %d, want <= %d", got, maxConc)
+	}
+}
+
+func TestThumbCacheRejectsSymlinkAndUsesPrivateMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX dir permissions and symlink setup differ on Windows")
+	}
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "thumbs")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(src, transparentPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newThumbCacheWith(cacheDir, 1, func(_ context.Context, _, out string, _ int) error {
+		return os.WriteFile(out, transparentPNG, 0o600)
+	})
+	key := c.key(src, info, 64)
+	if err := os.Symlink(secret, filepath.Join(cacheDir, key+".png")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+	if _, err := c.get(context.Background(), src, info, 64); err == nil {
+		t.Fatal("expected thumbCache.get to reject symlinked cache entry")
+	}
+
+	// Verify newThumbCache creates its directory with 0700.
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "xdg-cache"))
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	tc := newThumbCache()
+	fi, err := os.Stat(tc.dir)
+	if err != nil {
+		t.Fatalf("stat cache dir: %v", err)
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		t.Errorf("cache dir mode %04o should not be group/world accessible", perm)
 	}
 }

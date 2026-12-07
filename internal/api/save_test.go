@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -144,6 +145,9 @@ func TestSaveResponseIncludesPathAndSize(t *testing.T) {
 }
 
 func TestSaveCreateTempFailureIsServerError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ignores POSIX read-only directory mode bits for file creation")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("running as root bypasses directory permissions")
 	}
@@ -218,5 +222,57 @@ func TestSaveBodyTooLargeRejected(t *testing.T) {
 	fi, err := os.Stat(filepath.Join(root, "empty.mp4"))
 	if err != nil || fi.Size() != 0 {
 		t.Errorf("empty file expected: %v size=%v", err, fi)
+	}
+}
+
+func TestSavePermissionsNewAndOverwrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file mode bits do not apply on Windows")
+	}
+	root := t.TempDir()
+	srv := httptest.NewServer(SaveHandler(root))
+	defer srv.Close()
+
+	// New file should not be left at 0600 from os.CreateTemp.
+	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/save/fresh.mp4", strings.NewReader("abc"))
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("new save status: got %d, want 200", res.StatusCode)
+	}
+	fi, err := os.Stat(filepath.Join(root, "fresh.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o644 {
+		t.Errorf("new file mode: got %04o, want 0644", got)
+	}
+
+	// Overwrite should preserve existing file permissions (e.g. 0664).
+	existing := filepath.Join(root, "shared.mp4")
+	if err := os.WriteFile(existing, []byte("old"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(existing, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	req2, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/save/shared.mp4?overwrite=1", strings.NewReader("new"))
+	res2, err := srv.Client().Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		t.Fatalf("overwrite status: got %d, want 200", res2.StatusCode)
+	}
+	fi2, err := os.Stat(existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi2.Mode().Perm(); got != 0o664 {
+		t.Errorf("overwritten file mode: got %04o, want 0664", got)
 	}
 }

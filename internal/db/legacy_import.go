@@ -115,7 +115,7 @@ func ImportLegacyIndex(
 		// path can't be served, so the tag would be a dead reference. (We
 		// could special-case EACCES, but the simpler thing is to report it
 		// missing and let the user re-tag if they fix permissions.)
-		if statErr != nil || info.IsDir() {
+		if statErr != nil || !info.Mode().IsRegular() {
 			if len(missing) < missingCap {
 				missing = append(missing, relPath)
 			}

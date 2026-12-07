@@ -65,6 +65,10 @@ func FileHandler(root string, d *sql.DB) http.Handler {
 			writeJSONError(w, http.StatusBadRequest, "file: is a directory")
 			return
 		}
+		if !info.Mode().IsRegular() {
+			writeJSONError(w, http.StatusNotFound, "file: "+rel)
+			return
+		}
 
 		f, err := os.Open(abs)
 		if err != nil {
@@ -84,9 +88,9 @@ func FileHandler(root string, d *sql.DB) http.Handler {
 		// would break any cross-origin embed (sandboxed iframe, packaged
 		// WebView with a custom scheme, service-worker preview).
 		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
-		// Cache at the SPA's discretion — the bytes are stable until the
-		// underlying file changes; ETag is mtime+size which is fine for
-		// local-filesystem semantics.
+		// Disable browser/WebView HTTP disk caching so distinct folders served
+		// on the same origin (e.g. Windows WebView2) never display stale bytes.
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("ETag", `"`+strconv.FormatInt(info.ModTime().UnixNano(), 36)+
 			"-"+strconv.FormatInt(info.Size(), 36)+`"`)
 

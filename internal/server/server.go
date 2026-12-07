@@ -27,6 +27,11 @@ type Config struct {
 	// this; the desktop .app bundle requires manual updates because in-place
 	// replacement breaks code signing.
 	SelfUpdate bool
+	// MediaBaseURL is an optional loopback origin+prefix (e.g.
+	// "http://127.0.0.1:<port>/<token>") advertised in GET /api/info so
+	// Windows Wails can stream /api/file/ directly over TCP without buffering
+	// large videos in Wails' WebResourceRequested bridge.
+	MediaBaseURL string
 }
 
 type Server struct {
@@ -60,7 +65,12 @@ func (s *Server) Handler() http.Handler {
 
 	apiMux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"version":"` + jsonEscape(s.cfg.Version) + `","root":"` + jsonEscape(s.cfg.Root) + `"}`))
+		body := `{"version":"` + jsonEscape(s.cfg.Version) + `","root":"` + jsonEscape(s.cfg.Root) + `"`
+		if s.cfg.MediaBaseURL != "" {
+			body += `,"mediaBaseUrl":"` + jsonEscape(s.cfg.MediaBaseURL) + `"`
+		}
+		body += `}`
+		_, _ = w.Write([]byte(body))
 	})
 
 	checker := api.CheckUpdateHandler(s.cfg.Version)
@@ -71,7 +81,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.Handle("POST /api/apply-update", checker.ApplyHandler())
 
 	if s.cfg.DB != nil {
-		apiMux.Handle("/api/tags", methodGate(api.TagsHandler(s.cfg.DB), http.MethodGet, http.MethodPut))
+		apiMux.Handle("/api/tags", methodGate(api.TagsHandler(s.cfg.DB), http.MethodGet, http.MethodPut, http.MethodPost))
 		apiMux.Handle("/api/scan", methodGate(api.ScanHandler(s.cfg.Root), http.MethodGet))
 		apiMux.Handle("/api/stats", methodGate(api.StatsHandler(s.cfg.Root, s.cfg.DB), http.MethodGet))
 		apiMux.Handle("/api/file/", methodGate(api.FileHandler(s.cfg.Root, s.cfg.DB), http.MethodGet, http.MethodHead, http.MethodDelete))
@@ -111,10 +121,12 @@ func (s *Server) originGuard(next http.Handler) http.Handler {
 	allowedHosts := map[string]struct{}{
 		"localhost:" + port: {},
 		"127.0.0.1:" + port: {},
+		"[::1]:" + port:     {},
 	}
 	allowedOrigins := map[string]struct{}{
 		"http://localhost:" + port: {},
 		"http://127.0.0.1:" + port: {},
+		"http://[::1]:" + port:     {},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowedHosts[r.Host]; !ok {

@@ -68,6 +68,10 @@ func ThumbHandler(root string) http.Handler {
 			writeJSONError(w, http.StatusBadRequest, "thumb: is a directory")
 			return
 		}
+		if !info.Mode().IsRegular() {
+			writeJSONError(w, http.StatusNotFound, "thumb: "+rel)
+			return
+		}
 
 		size := 256
 		if v := r.URL.Query().Get("w"); v != "" {
@@ -125,12 +129,17 @@ type thumbCall struct {
 }
 
 func newThumbCache() *thumbCache {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
+	var dir string
+	if base, err := os.UserCacheDir(); err == nil {
+		dir = filepath.Join(base, "com.georgebuilds.degu", "thumbs")
+		_ = os.MkdirAll(dir, 0o700)
+		_ = os.Chmod(dir, 0o700)
+	} else if tmpDir, mkErr := os.MkdirTemp("", "degu-thumbs-*"); mkErr == nil {
+		dir = tmpDir
+	} else {
+		dir = filepath.Join(os.TempDir(), "com.georgebuilds.degu", "thumbs")
+		_ = os.MkdirAll(dir, 0o700)
 	}
-	dir := filepath.Join(base, "com.georgebuilds.degu", "thumbs")
-	_ = os.MkdirAll(dir, 0o755)
 	return newThumbCacheWith(dir, runtime.NumCPU(), generateThumbnail)
 }
 
@@ -159,8 +168,11 @@ func (c *thumbCache) get(ctx context.Context, absPath string, info os.FileInfo, 
 	key := c.key(absPath, info, size)
 	out := filepath.Join(c.dir, key+".png")
 
-	if _, err := os.Stat(out); err == nil {
-		return out, nil
+	if fi, err := os.Lstat(out); err == nil {
+		if fi.Mode().IsRegular() {
+			return out, nil
+		}
+		return "", fmt.Errorf("cache entry is not a regular file")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
@@ -230,23 +242,42 @@ func generateThumbnail(ctx context.Context, src, out string, size int) error {
 		}
 	}
 
+	ffmpegPath, ffLookupErr := findFFmpeg()
+
 	if err := generateThumbnailGoImage(src, out, size); err == nil {
 		return nil
 	} else if !errors.Is(err, image.ErrFormat) {
 		// Fall through to ffmpeg if a corrupted/unusual file cannot be decoded
 		// by stdlib, otherwise report unsupported when ffmpeg is unavailable.
-		if _, lpErr := exec.LookPath("ffmpeg"); lpErr != nil {
+		if ffLookupErr != nil {
 			return err
 		}
 	}
 
-	if _, err := exec.LookPath("ffmpeg"); err == nil {
-		if ffErr := generateThumbnailFFmpeg(ctx, src, out, size); ffErr == nil {
+	if ffLookupErr == nil {
+		if ffErr := generateThumbnailFFmpegWithBinary(ctx, ffmpegPath, src, out, size); ffErr == nil {
 			return nil
 		}
 	}
 
 	return errThumbUnsupported
+}
+
+// findFFmpeg locates the ffmpeg executable on PATH and, on macOS (where Finder
+// launches inherit a minimal PATH excluding Homebrew), checks standard Homebrew
+// bin directories.
+func findFFmpeg() (string, error) {
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		return p, nil
+	}
+	if runtime.GOOS == "darwin" {
+		for _, candidate := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
+			if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0 {
+				return candidate, nil
+			}
+		}
+	}
+	return "", exec.ErrNotFound
 }
 
 // generateThumbnailQLManage invokes qlmanage(1) and renames its output into
@@ -273,12 +304,13 @@ func generateThumbnailQLManage(ctx context.Context, src, out string, size int) e
 	// qlmanage names the output "<basename>.png".
 	base := filepath.Base(src) + ".png"
 	produced := filepath.Join(tmpDir, base)
-	if _, err := os.Stat(produced); err != nil {
-		// Some files yield no thumbnail (e.g. truncated mp4); produce a 1x1
-		// transparent placeholder so the SPA can still get a valid 200 and
-		// stop retrying.
-		return os.WriteFile(out, transparentPNG, 0o644)
+	fi, err := os.Stat(produced)
+	if err != nil || fi.Size() == 0 {
+		// Do not cache a blank placeholder; return an error so generateThumbnail
+		// falls through to Go image decoding and ffmpeg (or returns 501).
+		return fmt.Errorf("qlmanage produced no output for %s", filepath.Base(src))
 	}
+	_ = os.Chmod(produced, 0o600)
 	return os.Rename(produced, out)
 }
 
@@ -403,6 +435,14 @@ func bilerp(c00, c10, c01, c11 uint8, fx, fy float64) uint8 {
 
 // generateThumbnailFFmpeg extracts a single scaled PNG frame via ffmpeg.
 func generateThumbnailFFmpeg(ctx context.Context, src, out string, size int) error {
+	ffmpegPath, err := findFFmpeg()
+	if err != nil {
+		return err
+	}
+	return generateThumbnailFFmpegWithBinary(ctx, ffmpegPath, src, out, size)
+}
+
+func generateThumbnailFFmpegWithBinary(ctx context.Context, ffmpegPath, src, out string, size int) error {
 	tmpDir, err := os.MkdirTemp(filepath.Dir(out), "ff-*")
 	if err != nil {
 		return err
@@ -418,13 +458,17 @@ func generateThumbnailFFmpeg(ctx context.Context, src, out string, size int) err
 			args = append(args, "-ss", "00:00:01")
 		}
 		args = append(args, "-i", src, "-frames:v", "1", "-vf", scaleFilter, "-f", "image2", produced)
-		cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+		cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+		configureSubprocess(cmd)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("ffmpeg failed: %w (%s)", err, string(output))
 		}
 		fi, err := os.Stat(produced)
 		if err != nil || fi.Size() == 0 {
 			return errors.New("ffmpeg produced no output")
+		}
+		if runtime.GOOS != "windows" {
+			_ = os.Chmod(produced, 0o600)
 		}
 		return nil
 	}
@@ -439,17 +483,4 @@ func generateThumbnailFFmpeg(ctx context.Context, src, out string, size int) err
 		return err
 	}
 	return os.Rename(produced, out)
-}
-
-// 1x1 transparent PNG placeholder.
-var transparentPNG = []byte{
-	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
-	0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
-	0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
-	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
-	0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
-	0x42, 0x60, 0x82,
 }

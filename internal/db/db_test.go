@@ -370,8 +370,13 @@ func TestImportLegacyIndex_ProgressEvents(t *testing.T) {
 func TestOpenDirectoryWithSpecialURICharacters(t *testing.T) {
 	base := t.TempDir()
 	// Folder names with '#', '?', '%', and spaces previously broke the raw
-	// "file:" + path + "?" DSN concatenation.
-	dir := filepath.Join(base, "photos #1?v=2%20test")
+	// "file:" + path + "?" DSN concatenation. '?' is illegal in Windows
+	// filenames, so omit it there while still exercising '#', '%', '=', and spaces.
+	sub := "photos #1?v=2%20test"
+	if runtime.GOOS == "windows" {
+		sub = "photos #1=2%20test"
+	}
+	dir := filepath.Join(base, sub)
 	ctx := context.Background()
 
 	d, err := Open(ctx, dir)

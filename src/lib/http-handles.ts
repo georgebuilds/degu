@@ -44,7 +44,7 @@ async function scanRootCached(): Promise<ScanResponse> {
   if (inFlightScan) return inFlightScan
   const p = scanRoot()
     .then(result => {
-      lastScan = { result, ts: Date.now() }
+      if (inFlightScan === p) lastScan = { result, ts: Date.now() }
       return result
     })
     .finally(() => {
@@ -56,6 +56,7 @@ async function scanRootCached(): Promise<ScanResponse> {
 
 export function invalidateScanCache(): void {
   lastScan = null
+  inFlightScan = null
 }
 
 /**

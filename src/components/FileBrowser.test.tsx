@@ -11,6 +11,7 @@ import type { FileListItem, DirListItem } from './FileRow.tsx'
 
 const mockTags = vi.hoisted(() => new Map<string, string[]>())
 const mockLoops = vi.hoisted(() => new Map<string, Array<{ id: string; startSec: number; endSec: number }>>())
+const mockRemovePathMetadata = vi.hoisted(() => vi.fn())
 const mockRecent = vi.hoisted(() => ({ tags: [] as string[] }))
 const mockAggregate = vi.hoisted(() => ({
   counts: [] as { tag: string; count: number }[],
@@ -39,6 +40,7 @@ vi.mock('../lib/tags', () => ({
     return t
   },
   getVideoLoops: (k: string) => mockLoops.get(k) ?? [],
+  removePathMetadata: mockRemovePathMetadata,
   setTags: (k: string, t: string[]) => {
     mockTags.set(k, t)
   },
@@ -294,6 +296,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function renderBrowser(root: FileSystemDirectoryHandle) {
@@ -462,6 +465,16 @@ describe('FileBrowser', () => {
     await waitFor(() => expect(screen.getByText('preview:a.jpg')).toBeTruthy())
     fireEvent.click(screen.getByText('close-preview'))
     expect(screen.queryByText('preview:a.jpg')).toBeNull()
+  })
+
+  it('clears path metadata after deleting a file from its preview', async () => {
+    vi.stubGlobal('confirm', () => true)
+    const root = makeDirHandle('media', [{ kind: 'file', name: 'a.jpg' }])
+    await renderBrowser(root)
+    fireEvent.dblClick(await screen.findByText('thumb:a.jpg'))
+    fireEvent.click(await screen.findByText('delete-preview'))
+    await waitFor(() => expect(screen.queryByText('preview:a.jpg')).toBeNull())
+    expect(mockRemovePathMetadata).toHaveBeenCalledWith('a.jpg')
   })
 
   it('navigates into a folder and back via breadcrumb', async () => {

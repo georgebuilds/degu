@@ -182,6 +182,47 @@ func TestLegacyIndexImport_RefusesPopulatedDB(t *testing.T) {
 	}
 }
 
+func TestLegacyIndexImport_PreservesMetadataForUntaggedFiles(t *testing.T) {
+	root, d := openTempDB(t)
+	for _, name := range []string{"loop.mp4", "reviewed.jpg"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const reviewDate = "2026-01-01T00:00:00Z"
+	const payload = `{"__degu":{"videoLoops":{"loop.mp4":[{"id":"intro","startSec":1,"endSec":2}],"missing.mp4":[{"id":"gone","startSec":1,"endSec":2}]},"lastReviewed":{"reviewed.jpg":"` + reviewDate + `","loop.mp4":"` + reviewDate + `"}}}`
+	if err := os.WriteFile(filepath.Join(root, "index.json"), []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	status, err := db.ProbeLegacyIndex(ctx, d, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Available || status.EntryCount != 3 {
+		t.Errorf("status = %+v; want three distinct metadata paths", status)
+	}
+	result, err := db.ImportLegacyIndex(ctx, d, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Imported != 2 || len(result.Missing) != 1 || result.Missing[0] != "missing.mp4" {
+		t.Errorf("result = %+v; want two imported paths and missing.mp4", result)
+	}
+	state, err := db.LoadTagState(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loops := state.VideoLoops["loop.mp4"]
+	if len(state.Tags) != 0 || len(state.VideoLoops) != 1 || len(loops) != 1 || loops[0].ID != "intro" {
+		t.Errorf("unexpected tags or loops: %+v", state)
+	}
+	if state.LastReviewed["reviewed.jpg"] != reviewDate || state.LastReviewed["loop.mp4"] != reviewDate {
+		t.Errorf("unexpected review dates: %v", state.LastReviewed)
+	}
+}
+
 // nonFlushingResponseWriter wraps httptest.ResponseRecorder without exposing
 // http.Flusher, matching Wails' AssetServer contentTypeSniffer wrapper.
 type nonFlushingResponseWriter struct {

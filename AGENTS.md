@@ -188,6 +188,7 @@ Tags and video loops are stored in **two equivalent formats**, one per mode:
 Both formats are normalised by `parseIndexPayload` / `buildIndexJsonObject` in `index-json.ts`. A folder used in HTTP mode and later opened in FSA mode (or vice-versa) sees the same tag state — `MaybeImportLegacyIndex` in `internal/db` reads `index.json` on first connect.
 
 Edits are **debounced** to disk/server (400 ms); `flushTagIndex` runs on `pagehide`.
+After a successful Library deletion, the client clears the deleted path's tags, loops, and review timestamp before the next save.
 
 ### Sidebar vs tag filter performance
 
@@ -230,7 +231,7 @@ The headless CLI can update itself in place (the desktop `.app` cannot — in-pl
 
 ### Legacy index migration
 
-When the Go server detects an importable legacy `index.json` at the connected root (`GET /api/legacy-index/status` → `available` + `entryCount`), the SPA shows `MigrationScreen` before `AppShell`. Importing (`POST /api/legacy-index/import`, `internal/api/legacy_import.go`) verifies each path against the folder, imports the surviving entries into the SQLite store, drops anything missing, and removes the old JSON file. Progress streams back as Server-Sent Events (`verifying` → `saving` → `done`) consumed over `fetch` by `lib/legacy-index-api.ts`; a final `result` event carries `imported` / `missing` / `skippedMalformed`. The user can skip, and on error the original `index.json` is left untouched for retry.
+When the Go server detects an importable legacy `index.json` at the connected root (`GET /api/legacy-index/status` → `available` + `entryCount`), the SPA shows `MigrationScreen` before `AppShell`. The count includes each distinct path with tags, video loops, or a review timestamp. Importing (`POST /api/legacy-index/import`, `internal/api/legacy_import.go`) verifies each of those paths against the folder, imports the surviving entries into the SQLite store, drops anything missing, and removes the old JSON file. Progress streams back as Server-Sent Events (`verifying` → `saving` → `done`) consumed over `fetch` by `lib/legacy-index-api.ts`; a final `result` event carries `imported` / `missing` / `skippedMalformed`. The user can skip, and on error the original `index.json` is left untouched for retry.
 
 ## Conventions for changes
 

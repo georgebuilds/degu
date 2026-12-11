@@ -5,8 +5,8 @@ import {
   getTags,
   getTagsCached,
   getVideoLoops,
+  removePathMetadata,
   setTags,
-  setVideoLoops,
   type VideoLoop,
 } from '../lib/tags'
 import {
@@ -1042,8 +1042,7 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
         if (!result.ok) continue
         const tagStorageKey = result.key
         const prevTags = prevTagsMap.get(tagStorageKey) ?? []
-        setVideoLoops(tagStorageKey, [])
-        setTags(tagStorageKey, [])
+        removePathMetadata(tagStorageKey)
         onFileTagsChange(tagStorageKey, prevTags, [])
         setPreview(p => (p?.tagStorageKey === tagStorageKey ? null : p))
         setViewerItems(items =>

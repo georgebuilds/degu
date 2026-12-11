@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -45,7 +47,7 @@ func ProbeLegacyIndex(ctx context.Context, d *sql.DB, root string) (LegacyIndexS
 		}
 		return LegacyIndexStatus{}, err
 	}
-	return LegacyIndexStatus{Available: true, EntryCount: len(parsed.Tags)}, nil
+	return LegacyIndexStatus{Available: true, EntryCount: len(parsed.paths())}, nil
 }
 
 // ImportProgress is one event emitted during ImportLegacyIndex. Phase changes
@@ -97,15 +99,17 @@ func ImportLegacyIndex(
 		return ImportLegacyResult{}, err
 	}
 
-	total := len(parsed.Tags)
+	paths := slices.Sorted(maps.Keys(parsed.paths()))
+	total := len(paths)
 	if onProgress != nil {
 		onProgress(ImportProgress{Phase: "verifying", Done: 0, Total: total})
 	}
 
-	verifiedTags := make(map[string][]string, total)
+	state := Empty()
+	state.TagCreatedAt = parsed.TagCreatedAt
 	missing := make([]string, 0)
-	done := 0
-	for relPath, tags := range parsed.Tags {
+	imported := 0
+	for i, relPath := range paths {
 		if err := ctx.Err(); err != nil {
 			return ImportLegacyResult{}, err
 		}
@@ -120,9 +124,18 @@ func ImportLegacyIndex(
 				missing = append(missing, relPath)
 			}
 		} else {
-			verifiedTags[relPath] = tags
+			if tags, ok := parsed.Tags[relPath]; ok {
+				state.Tags[relPath] = tags
+			}
+			if loops, ok := parsed.VideoLoops[relPath]; ok {
+				state.VideoLoops[relPath] = loops
+			}
+			if reviewedAt, ok := parsed.LastReviewed[relPath]; ok {
+				state.LastReviewed[relPath] = reviewedAt
+			}
+			imported++
 		}
-		done++
+		done := i + 1
 		// Report ~every 1% but at least every 50 entries — too noisy on tiny
 		// folders, too sparse on huge ones, this hits a reasonable middle.
 		step := total / 100
@@ -131,36 +144,6 @@ func ImportLegacyIndex(
 		}
 		if onProgress != nil && (done%step == 0 || done == total) {
 			onProgress(ImportProgress{Phase: "verifying", Done: done, Total: total})
-		}
-	}
-
-	state := Empty()
-	state.Tags = verifiedTags
-	// Side-tables: keep only entries whose path was verified. The tag names
-	// in TagCreatedAt aren't path-keyed so we keep them all (a tag that
-	// survived verification will still be referenced; one that didn't is a
-	// harmless orphan row).
-	if parsed.VideoLoops != nil {
-		for relPath, loops := range parsed.VideoLoops {
-			if _, ok := verifiedTags[relPath]; !ok {
-				continue
-			}
-			if len(loops) > 0 {
-				state.VideoLoops[relPath] = loops
-			}
-		}
-	}
-	if parsed.LastReviewed != nil {
-		for relPath, ts := range parsed.LastReviewed {
-			if _, ok := verifiedTags[relPath]; !ok {
-				continue
-			}
-			state.LastReviewed[relPath] = ts
-		}
-	}
-	if parsed.TagCreatedAt != nil {
-		for tag, ts := range parsed.TagCreatedAt {
-			state.TagCreatedAt[tag] = ts
 		}
 	}
 
@@ -187,7 +170,7 @@ func ImportLegacyIndex(
 		onProgress(ImportProgress{Phase: "done", Done: total, Total: total})
 	}
 	return ImportLegacyResult{
-		Imported:         len(verifiedTags),
+		Imported:         imported,
 		Missing:          missing,
 		SkippedMalformed: parsed.SkippedMalformed,
 	}, nil
@@ -201,6 +184,20 @@ type parsedLegacy struct {
 	TagCreatedAt     map[string]string
 	LastReviewed     map[string]string
 	SkippedMalformed int
+}
+
+func (p *parsedLegacy) paths() map[string]struct{} {
+	paths := make(map[string]struct{}, len(p.Tags))
+	for path := range p.Tags {
+		paths[path] = struct{}{}
+	}
+	for path := range p.VideoLoops {
+		paths[path] = struct{}{}
+	}
+	for path := range p.LastReviewed {
+		paths[path] = struct{}{}
+	}
+	return paths
 }
 
 func readAndParseLegacy(root string) (*parsedLegacy, error) {

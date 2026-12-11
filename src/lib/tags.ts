@@ -235,6 +235,16 @@ export function setTags(storageKey: string, tags: string[]): void {
   scheduleSave()
 }
 
+/** Remove all index entries for a file after it has been deleted. */
+export function removePathMetadata(storageKey: string): void {
+  if (loadState !== 'loaded' || !index) return
+  delete index[storageKey]
+  if (videoLoopsMap) delete videoLoopsMap[storageKey]
+  if (lastReviewedMap) delete lastReviewedMap[storageKey]
+  bumpTagIndexVersion()
+  scheduleSave()
+}
+
 /** Distinct tag strings used on any file (for autocomplete). */
 export function getDistinctTagsFromIndex(): string[] {
   if (!index) return []

@@ -286,14 +286,18 @@ func parseLegacyIndex(raw []byte) (*parsedLegacy, error) {
 			LastReviewed map[string]string      `json:"lastReviewed"`
 		}
 		if err := json.Unmarshal(rawMeta, &meta); err == nil {
-			for raw, loops := range meta.VideoLoops {
+			loopIDsByPath := map[string]map[string]struct{}{}
+			for _, raw := range slices.Sorted(maps.Keys(meta.VideoLoops)) {
 				clean, ok := canonRelPath(raw)
 				if !ok {
 					continue
 				}
-				seenLoopIDs := map[string]struct{}{}
-				var keep []VideoLoop
-				for _, l := range loops {
+				seenLoopIDs := loopIDsByPath[clean]
+				if seenLoopIDs == nil {
+					seenLoopIDs = map[string]struct{}{}
+					loopIDsByPath[clean] = seenLoopIDs
+				}
+				for _, l := range meta.VideoLoops[raw] {
 					if l.ID == "" || l.EndSec <= l.StartSec {
 						out.SkippedMalformed++
 						continue
@@ -303,10 +307,7 @@ func parseLegacyIndex(raw []byte) (*parsedLegacy, error) {
 						continue
 					}
 					seenLoopIDs[l.ID] = struct{}{}
-					keep = append(keep, l)
-				}
-				if len(keep) > 0 {
-					out.VideoLoops[clean] = keep
+					out.VideoLoops[clean] = append(out.VideoLoops[clean], l)
 				}
 			}
 			for tag, ts := range meta.TagCreatedAt {

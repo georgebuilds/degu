@@ -190,7 +190,14 @@ func TestLegacyIndexImport_PreservesMetadataForUntaggedFiles(t *testing.T) {
 		}
 	}
 	const reviewDate = "2026-01-01T00:00:00Z"
-	const payload = `{"__degu":{"videoLoops":{"loop.mp4":[{"id":"intro","startSec":1,"endSec":2}],"missing.mp4":[{"id":"gone","startSec":1,"endSec":2}]},"lastReviewed":{"reviewed.jpg":"` + reviewDate + `","loop.mp4":"` + reviewDate + `"}}}`
+	const payload = `{"__degu":{
+		"videoLoops": {
+			"loop.mp4":[{"id":"intro","startSec":1,"endSec":2},{"id":"middle","startSec":2,"endSec":3}],
+			"./loop.mp4":[{"id":"intro","startSec":1,"endSec":2},{"id":"outro","startSec":3,"endSec":4}],
+			"missing.mp4":[{"id":"gone","startSec":1,"endSec":2}]
+		},
+		"lastReviewed":{"reviewed.jpg":"` + reviewDate + `","loop.mp4":"` + reviewDate + `"}
+	}}`
 	if err := os.WriteFile(filepath.Join(root, "index.json"), []byte(payload), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +222,12 @@ func TestLegacyIndexImport_PreservesMetadataForUntaggedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	loops := state.VideoLoops["loop.mp4"]
-	if len(state.Tags) != 0 || len(state.VideoLoops) != 1 || len(loops) != 1 || loops[0].ID != "intro" {
+	loopIDs := make(map[string]bool)
+	for _, loop := range loops {
+		loopIDs[loop.ID] = true
+	}
+	if len(state.Tags) != 0 || len(state.VideoLoops) != 1 || len(loops) != 3 ||
+		!loopIDs["intro"] || !loopIDs["middle"] || !loopIDs["outro"] {
 		t.Errorf("unexpected tags or loops: %+v", state)
 	}
 	if state.LastReviewed["reviewed.jpg"] != reviewDate || state.LastReviewed["loop.mp4"] != reviewDate {

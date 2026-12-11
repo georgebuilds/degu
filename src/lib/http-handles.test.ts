@@ -115,6 +115,27 @@ describe('HttpFileHandle', () => {
   })
 })
 
+it('does not reuse or cache a scan started before a file removal', async () => {
+  let resolveStale!: (value: ScanResponse) => void
+  const staleScan = new Promise<ScanResponse>(resolve => {
+    resolveStale = resolve
+  })
+  mocked.scanRoot.mockReturnValueOnce(staleScan).mockResolvedValueOnce(scan([]))
+  mocked.deleteFile.mockResolvedValue(undefined)
+  const root = new HttpDirectoryHandle({ name: 'root', relativePath: '' })
+
+  const earlier = root.getFileHandle('removed.mp4')
+  await root.removeEntry('removed.mp4')
+  const later = root.getFileHandle('removed.mp4')
+  expect(mocked.scanRoot).toHaveBeenCalledTimes(2)
+  await expect(later).rejects.toHaveProperty('name', 'NotFoundError')
+
+  resolveStale(scan([{ path: 'removed.mp4' }]))
+  await earlier
+  await expect(root.getFileHandle('removed.mp4')).rejects.toHaveProperty('name', 'NotFoundError')
+  expect(mocked.scanRoot).toHaveBeenCalledTimes(2)
+})
+
 describe('HttpFileWritable', () => {
   it('buffers blob/string/buffer chunks and PUTs them on close', async () => {
     mocked.saveFile.mockResolvedValue(undefined)

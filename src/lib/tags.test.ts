@@ -150,6 +150,32 @@ describe('tags.ts durability', () => {
     expect(saved.lastReviewed['p/x.png']).toBe('2020-01-01T00:00:00.000Z')
   })
 
+  it('removes every path-scoped field for deleted media in one save', async () => {
+    const { tags, driverMod } = await loadModule()
+    const key = 'deleted.mp4'
+    const date = '2020-01-01T00:00:00.000Z'
+    const fake = makeFakeDriver({
+      tags: { [key]: ['old'], 'kept.mp4': ['old'] },
+      videoLoops: { [key]: [{ id: 'loop', startSec: 1, endSec: 2 }] },
+      lastReviewed: { [key]: date, 'kept.mp4': date },
+      tagCreatedAt: { old: date },
+    })
+    driverMod.setActiveDriver(fake)
+    await tags.initTagIndex()
+
+    tags.removePathMetadata(key)
+    expect(tags.getLastReviewed(key)).toBeNull()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(fake.saveTags).toHaveBeenCalledTimes(1)
+    expect(fake.saveTags.mock.calls[0][0]).toEqual({
+      tags: { 'kept.mp4': ['old'] },
+      videoLoops: {},
+      lastReviewed: { 'kept.mp4': date },
+      tagCreatedAt: { old: date },
+    })
+  })
+
   it('successful initTagIndex bumps tagIndexVersion', async () => {
     const { tags, driverMod } = await loadModule()
     const fake = makeFakeDriver({ tags: { 'a.png': ['t'] } })

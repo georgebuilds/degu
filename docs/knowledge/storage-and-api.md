@@ -17,7 +17,7 @@ In desktop and CLI server modes, `degu` stores all metadata in `<root>/degu.db` 
 - **Schema v1 (`internal/db/schema.sql`):** `file_tag(rel_path, tag)`, `tag_created_at(tag, created_at)`, `last_reviewed(rel_path, reviewed_at)`, and `video_loop(rel_path, loop_id, start_sec, end_sec)`. All paths are canonical forward-slash relative paths under the media root.
 - **Schema v2 (`internal/db/db.go`):** `person(id, name, created_at)` and `face_region(id, rel_path, person_id, x, y, w, h, source, confidence)` indexed by `rel_path` and `person_id`, with `ON DELETE SET NULL` on `person_id`.
 - **DSN Escaping (`sqliteFileURI`):** `db.Open` builds an RFC 8089 `file:` URI using `net/url.URL` across POSIX paths (preserving literal backslashes as `%5C`), Windows drive-letter paths (`file:///C:/...`), and Windows UNC paths (empty authority `file:////server/share/...` required by SQLite) so folder names containing `#`, `?`, `%`, or spaces open without truncating query pragmas.
-- **Legacy Migration (`internal/db/legacy_import.go`, `internal/api/legacy_import.go`):** When `degu.db` is empty and `<root>/index.json` exists, `GET /api/legacy-index/status` surfaces an import prompt (`MigrationScreen`). `POST /api/legacy-index/import` reads `index.json` directly from disk, verifies surviving regular files, imports rows into SQLite, removes `index.json`, and streams progress as Server-Sent Events (treating `http.Flusher` as optional so Wails desktop webviews work cleanly).
+- **Legacy Migration (`internal/db/legacy_import.go`, `internal/api/legacy_import.go`):** When `degu.db` is empty and `<root>/index.json` exists, `GET /api/legacy-index/status` surfaces an import prompt (`MigrationScreen`). The advertised count covers distinct paths with tags, saved loops, or review timestamps. Saved loops under equivalent path spellings are merged by loop ID. `POST /api/legacy-index/import` reads `index.json` directly from disk, verifies surviving regular files, imports their metadata into SQLite, removes `index.json`, and streams progress as Server-Sent Events (treating `http.Flusher` as optional so Wails desktop webviews work cleanly).
 
 ## HTTP API Security Invariants
 
@@ -27,6 +27,8 @@ In desktop and CLI server modes, `degu` stores all metadata in `<root>/degu.db` 
 4. **Atomic Metadata Cascade:** Deleting a file or empty directory (`internal/api/file.go`) deletes matching rows across `file_tag`, `last_reviewed`, `video_loop`, and `face_region`. Renaming files or folders (`internal/api/move.go`) updates all four tables inside one SQLite transaction (using rune-safe `substr` prefix updates for folders, two-step temp sibling renames for case-only renames on APFS/NTFS, and case-insensitive Windows directory self-move checks) and rolls back renames and DB rows on failure.
 
 ## Endpoint Summary
+
+The HTTP directory handles share a short-lived scan cache. A successful file mutation invalidates both the cached listing and any pending scan for future lookups. After a successful Library deletion, the frontend also removes the path's tags, loops, and review timestamp from the index it saves in either storage mode.
 
 | Route | Methods | Purpose |
 |---|---|---|

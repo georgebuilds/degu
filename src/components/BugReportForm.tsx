@@ -48,6 +48,10 @@ export function BugReportForm() {
         body: JSON.stringify({ message: description, diagnostics: includeDiagnostics ? diagnostics : undefined }),
         signal: AbortSignal.timeout(8000),
       })
+      if (response.status === 429) {
+        setError('Support is busy. Your draft is still here and can be sent by email.')
+        return
+      }
       const data = response.ok ? await response.json() : null
       if (typeof data?.reference !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(data.reference)) {
         setError('Could not confirm receipt. Your draft is still here.')
@@ -79,7 +83,12 @@ export function BugReportForm() {
       </button>
       <div id="degu-bug-report" hidden={!open} class="mt-3 space-y-3">
         {receipt ? (
-          <p role="status">Report received. Reference {receipt}.</p>
+          <div>
+            <p role="status">Report received. Reference {receipt}.</p>
+            <button type="button" class="mt-2 text-sky-300 underline" onClick={() => setReceipt('')}>
+              Report another bug
+            </button>
+          </div>
         ) : (
           <form
             class="space-y-3"

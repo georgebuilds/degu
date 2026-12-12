@@ -37,6 +37,8 @@ Settings includes a bug report form with a copyable draft and an email fallback.
 
 Builds with an HTTPS `VITE_DEGU_FEEDBACK_URL` also offer direct submission. The release workflow reads this endpoint from the public `DEGU_FEEDBACK_URL` repository variable. The service accepts a JSON POST with a description in `message` and optional `diagnostics` text. It confirms receipt with a JSON `reference` after writing to a private queue. Configure the relay for the shipped client origins, including the desktop webview and local browser, and enforce request size and abuse limits at the service. Build configuration contains the URL only.
 
+DigitalOcean hosts the source in `ops/feedback/relay.cjs` as a raw HTTP action in a dedicated Functions namespace. Provider CORS supports the local browser and desktop origins. The action validates at most 8 KiB of JSON, uses a domain-scoped sending credential, and mails one fixed private recipient. A 30-minute Resend idempotency slot caps accepted deliveries at 48 per UTC day across function instances. An identical request during the same slot gets the original receipt. The form retains unsuccessful drafts so they can be copied or sent by email.
+
 ## Related
 
 - [Storage and HTTP API](storage-and-api.md)

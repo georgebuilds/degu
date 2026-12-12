@@ -39,11 +39,13 @@ it('preserves the draft until the relay confirms receipt', async () => {
   const message = screen.getByRole('textbox') as HTMLTextAreaElement
   fireEvent.input(message, { target: { value: 'Video preview is blank' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send report' }))
-  expect((await screen.findByRole('alert')).textContent).toContain('Could not confirm receipt')
+  expect((await screen.findByRole('alert')).textContent).toContain('Support is busy')
   expect(message.value).toBe('Video preview is blank')
 
   fireEvent.click(screen.getByRole('button', { name: 'Send report' }))
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('fixture-42'))
+  fireEvent.click(screen.getByRole('button', { name: 'Report another bug' }))
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
   expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body))).toEqual([
     { message: 'Video preview is blank' },
     { message: 'Video preview is blank' },

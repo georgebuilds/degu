@@ -43,6 +43,9 @@ on:
 permissions:
   contents: read
 
+env:
+  VITE_DEGU_FEEDBACK_URL: ${{ vars.DEGU_FEEDBACK_URL }}
+
 concurrency:
   group: release-${{ inputs.major }}.${{ inputs.minor }}.${{ inputs.patch }}
   cancel-in-progress: false

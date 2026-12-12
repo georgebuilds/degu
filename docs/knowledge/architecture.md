@@ -31,6 +31,12 @@ All screens and pure helpers operate against the `StorageDriver` contract (`src/
 - `scripts/build-embed.mjs` stages `dist/index.html` and `node_modules/@ffmpeg/core/dist/esm/{ffmpeg-core.js,ffmpeg-core.wasm}` into `internal/server/static/`, which `internal/server/embed.go` embeds via `//go:embed all:static`.
 - `internal/server/server.go` applies `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` (relaxed to `cross-origin` on media/thumbnail responses). Because `@ffmpeg/core` is single-threaded, trim and metadata scrub work offline even under custom desktop schemes (`wails://wails/`) where `SharedArrayBuffer` is unavailable.
 
+## Bug reports
+
+Settings includes a bug report form with a copyable draft and an email fallback. The only selectable diagnostics are mode, OS family, and the version when available. The form shows these fields before inclusion and leaves them off by default.
+
+Builds with an HTTPS `VITE_DEGU_FEEDBACK_URL` also offer direct submission. The release workflow reads this endpoint from the public `DEGU_FEEDBACK_URL` repository variable. The service accepts a JSON POST with a description in `message` and optional `diagnostics` text. It confirms receipt with a JSON `reference` after writing to a private queue. Configure the relay for the shipped client origins, including the desktop webview and local browser, and enforce request size and abuse limits at the service. Build configuration contains the URL only.
+
 ## Related
 
 - [Storage and HTTP API](storage-and-api.md)

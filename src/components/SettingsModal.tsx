@@ -8,6 +8,7 @@ import {
 import { useFocusTrap } from '../lib/use-focus-trap'
 import { LibraryIcon, PeopleIcon, TagsIcon, TriageIcon } from './mode-icons.tsx'
 import type { AppMode } from './ModeRail.tsx'
+import { BugReportForm } from './BugReportForm.tsx'
 import { useModalEscape } from './use-modal-stack.ts'
 
 type SettingsModalProps = {
@@ -97,7 +98,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </button>
         </div>
 
-        <div class="px-6 py-5">
+        <div class="max-h-[75dvh] overflow-y-auto px-6 py-5">
           <h3 class="mb-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Startup
           </h3>
@@ -148,6 +149,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
               )
             })}
           </div>
+          <BugReportForm />
         </div>
       </div>
     </div>

@@ -227,6 +227,8 @@ The headless CLI can update itself in place (the desktop `.app` cannot — in-pl
 
 ### Settings persistence
 
+Settings also includes a user-initiated bug report form. See [Architecture](docs/knowledge/architecture.md) for the delivery contract.
+
 `lib/settings.ts` stores user prefs in `localStorage`: `degu_default_mode` (the default start mode, validated by `isAppMode`, falling back to `triage`) and `degu_intro_dismissed_v1` (whether the first-run `IntroRibbon` has been dismissed). Both expose subscribe helpers so the UI reacts to changes, and both fail safe when storage is unavailable (private mode / quota): the default mode reads as `triage` and the intro reads as already-dismissed.
 
 ### Legacy index migration

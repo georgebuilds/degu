@@ -24,6 +24,7 @@ jobs:
       - run: npm ci
       - run: npx tsc -b
       - run: npm test -- --run --coverage
+      - run: node --test ops/feedback/relay.test.cjs
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v7
         with:

@@ -12,12 +12,14 @@ generated:
 
 ## Continuous Integration (`.github/workflows/ci.yml`)
 
-Every pull request and push to `main` runs four jobs under top-level `permissions: contents: read`:
+CI checks every pull request and push to `main` with `contents: read`.
 
 1. **frontend:** `npm ci`, `npx tsc -b`, `npm test -- --run --coverage` (uploaded to Codecov), and `npm run build` (enforcing the single-file `dist/index.html` contract via `stripOrphanWorkers`).
 2. **backend:** `go vet ./...`, `go build ./...`, and `go test -race -coverprofile=coverage.out -covermode=atomic ./...` on `ubuntu-latest` (uploaded to Codecov).
 3. **backend-windows:** `go vet ./...`, `go build ./...`, and `go test ./...` on `windows-latest` to catch Windows path, SQLite URI, and filesystem regressions.
-4. **knowledge:** Installs `knp` (`github.com/georgebuilds/knopher/cmd/knp@v0.2.0`) and runs `knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`.
+4. **knowledge:** Verifies the pinned knp v0.2.1 release checksum and validates the knowledge bundle plus repository-relative links in AGENTS.md and README.md.
+
+CI skips the Go steps only for a nonempty UTF-8 edit to the existing regular root README. It compares the entire PR from its merge base and the prospective merge against the base tip, or the before and after trees on a push. Other paths, type changes and uncertain comparisons take full CI. The frontend always runs because Tailwind scans Markdown for CSS utilities. For README edits, both required application checks also require successful documentation validation, and the optional Windows job skips.
 
 ## Dependabot Hygiene (`.github/dependabot.yml`)
 

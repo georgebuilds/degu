@@ -11,3 +11,5 @@ import "embed"
 //
 //go:embed all:static
 var staticFS embed.FS
+
+// CI fixture for application source changes.

@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-13
+
+- Updated the bilingual project website, desktop download guidance and website share image. See [CI, Dependabot, and Releases](releases.md).
+
 ## 2026-12-07
 
 - Completed cross-platform Windows, macOS, and Linux quality-pass remediation: switched bundled FFmpeg WASM from `@ffmpeg/core-mt` to single-threaded `@ffmpeg/core@0.12.10` with a `crypto.getRandomValues` UUID fallback so trim, scrub, and loop saving work under `wails://wails/` without `SharedArrayBuffer`; made `http.Flusher` optional in `POST /api/legacy-index/import`; fixed `SafeJoin` for trailing-separator drive/UNC roots, `sqliteFileURI` for Windows UNC empty authority (`file:////`) and POSIX literal backslashes, case-only renames on APFS/NTFS, Windows recycle/hidden dir skipping, DOS device name and regular-file guards, Unix `SaveHandler` permission preservation, private `0700`/`0600` thumbnail caching with `qlmanage` error fallthrough and Homebrew/Windows `ffmpeg` handling, `POST /api/tags` sendBeacon support + non-blocking desktop `OnBeforeClose` flush, `SingleInstanceLock` window raise/focus, Windows dark titlebar + `UserCacheDir` WebView2 path + loopback media streaming (`mediaBaseUrl`), direct `HttpFileHandle.url()` streaming in `useFileBlobURL`, Linux GTK icon/`ProgramName`/`WebviewGpuPolicyNever`, macOS TCC plists + `LSMinimumSystemVersion` `12.0` + `FullscreenEnabled` + App Translocation guidance + `-psn_*` filtering, `linux/arm64` CLI self-update + CLI asset links, Linux `OpenBrowser` display guard + `Setsid`, IPv6 `[::1]` CLI support, `BrowserOpenURL` for desktop external links, auto-numbered trim exports when `showSaveFilePicker` is absent, `PreviewModal` modifier-key arrow guards, case-sensitive `runNormalizeFilenames` sibling multiplicity tracking, `backend-windows` CI job, `.gitattributes` LF rules, cross-OS `Makefile`, and `release.yml` fixes.

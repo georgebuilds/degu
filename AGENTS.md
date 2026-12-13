@@ -39,6 +39,8 @@ Server mode offers a one-shot verified migration from legacy `index.json` into `
 | Database | **SQLite** via `modernc.org/sqlite` (pure Go, no CGO) |
 | Desktop app | **Wails v2** (`v2.17.1`, native webview wrapper with per-root `SingleInstanceLock`) |
 
+The project website is published from `landing/`. See [CI, Dependabot, and Releases](docs/knowledge/releases.md) for download and checksum maintenance.
+
 ## Commands
 
 ```bash

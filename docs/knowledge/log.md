@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Kept frontend verification for README edits and scoped Go CI to changes outside the README prose path. See [CI, Dependabot, and Releases](releases.md).
+
 - Updated the bilingual project website, desktop download guidance and website share image. See [CI, Dependabot, and Releases](releases.md).
 
 ## 2026-12-07

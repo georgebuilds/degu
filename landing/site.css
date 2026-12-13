@@ -95,7 +95,7 @@ button {
 .compact,
 .expanded {
   display: inline-block;
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   max-width: 0;
   opacity: 0;

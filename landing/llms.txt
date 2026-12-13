@@ -6,11 +6,12 @@ degu runs in two modes: as a native desktop app or headless CLI server backed by
 
 ## Key resources
 
+- [Degu website](https://georgebuilds.github.io/degu/): English and Spanish desktop downloads, first-launch guidance, and SHA-256 checksum links. Unzip the Apple Silicon app and move it into your media folder using Finder. Linux x86-64 and Windows x64 GUI builds are experimental.
 - [README](https://github.com/georgebuilds/degu/blob/main/README.md): Overview, features, installation, and development setup
 - [AGENTS.md](https://github.com/georgebuilds/degu/blob/main/AGENTS.md): Full architecture map, domain concepts, conventions, and testing notes — the primary reference for AI agents working on this repo
 - [Knowledge bundle](https://github.com/georgebuilds/degu/blob/main/docs/knowledge/index.md): OKF v0.3 repository documentation covering architecture, storage and API, media/people workflows, and releases
 - [Source code](https://github.com/georgebuilds/degu): Full repository on GitHub
-- [Releases](https://github.com/georgebuilds/degu/releases): Pre-built binaries for macOS arm64, Linux x86_64/arm64, and Windows x64
+- [Releases](https://github.com/georgebuilds/degu/releases): Pre-built binaries for macOS arm64, Linux x86_64, and Windows x64. Linux arm64 is CLI-only
 
 ## Architecture overview
 

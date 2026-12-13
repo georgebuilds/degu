@@ -2,6 +2,8 @@
 
 *a media browser that travels with your files.*
 
+[Download Degu and read the platform instructions (English / Español)](https://georgebuilds.github.io/degu/).
+
 [![codecov](https://codecov.io/gh/georgebuilds/degu/graph/badge.svg)](https://codecov.io/gh/georgebuilds/degu)
 
 A local-first media browser. Browse, search, tag, preview, A–B-loop, trim, scrub metadata, tag people, and rename media files without uploading anything to the cloud.

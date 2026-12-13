@@ -41,3 +41,7 @@ Triggered via `workflow_dispatch` with semver inputs (`major`, `minor`, `patch`)
 
 - [Architecture](architecture.md)
 - [Storage and HTTP API](storage-and-api.md)
+
+## Project website
+
+The Pages workflow publishes `landing/` at the [Degu project site](https://georgebuilds.github.io/degu/). Each desktop button and checksum points to a specific tagged release. Before updating them, download the three GUI archives and verify their SHA-256 sidecars and first-launch notes. Keep the version label, release notes and both languages in sync. The separate latest-release link works between website updates. The library image matches the [README screenshot](https://github.com/georgebuilds/degu/blob/main/docs/screenshots/library.png). Website shares use the 1200 × 630 `degu-og.png`.

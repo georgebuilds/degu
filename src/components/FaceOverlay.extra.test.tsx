@@ -40,6 +40,7 @@ vi.mock('../lib/people', () => ({
 }))
 
 import { FaceOverlay } from './FaceOverlay.tsx'
+import { useModalEscape } from './use-modal-stack.ts'
 
 function bumpVersion() {
   state.version++
@@ -391,5 +392,32 @@ describe('FaceOverlay - assignment popover', () => {
     await waitFor(() => expect(screen.getByPlaceholderText('Search or type name…')).toBeTruthy())
     fireEvent.click(rect)
     await waitFor(() => expect(screen.queryByPlaceholderText('Search or type name…')).toBeNull())
+  })
+
+  it('Escape in the assignment popover closes only the popover and not an enclosing modal', async () => {
+    const onParentClose = vi.fn()
+    state.regions = [region({ id: 8 })]
+    const ref = makeImgRef()
+
+    function ParentModalWrapper() {
+      useModalEscape(true, onParentClose)
+      return <FaceOverlay tagStorageKey="photo.jpg" imgRef={ref} />
+    }
+
+    render(<ParentModalWrapper />)
+    fireEvent.click(screen.getByRole('button', { name: /Faces/i }))
+    await waitFor(() => expect(document.querySelector('svg rect')).toBeTruthy())
+    fireEvent.click(document.querySelector('svg rect')!)
+    const input = await screen.findByPlaceholderText('Search or type name…')
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText('Search or type name…')).toBeNull()
+    )
+    expect(onParentClose).not.toHaveBeenCalled()
+
+    // Second Escape closes the parent modal once the popover is dismissed.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onParentClose).toHaveBeenCalledTimes(1)
   })
 })

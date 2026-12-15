@@ -132,6 +132,41 @@ describe('TriageScreen', () => {
     expect(screen.queryByText('a.jpg')).toBeNull()
   })
 
+  it('does not skip remaining untagged items after tagging the current item', async () => {
+    render(<TriageScreen rootHandle={rootHandle} rootFolderName="root" />)
+
+    await waitFor(() => {
+      expect(screen.getByText('a.jpg')).toBeTruthy()
+    })
+    expect(screen.getByText('3 to triage')).toBeTruthy()
+
+    // Tagging a.jpg must keep queue order stable so Next visits b.jpg and c.jpg
+    // instead of jumping to the end and showing "All sorted." prematurely.
+    await act(async () => {
+      setTags('a.jpg', ['vacation'])
+    })
+    await waitFor(() => {
+      expect(screen.getByText('a.jpg')).toBeTruthy()
+    })
+    expect(screen.getByText('3 to triage')).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('b.jpg')).toBeTruthy()
+    })
+    expect(screen.getByText('2 to triage')).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('c.jpg')).toBeTruthy()
+    })
+    expect(screen.getByText('1 to triage')).toBeTruthy()
+  })
+
   it('advances to next item when current path is removed from the queue', async () => {
     render(<TriageScreen rootHandle={rootHandle} rootFolderName="root" />)
 

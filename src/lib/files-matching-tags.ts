@@ -1,3 +1,4 @@
+import { readFileHandleMetadata } from './file-metadata'
 import { getTagsCached } from './tags'
 import { isSupportedMediaFile } from './supported-media'
 import { mapWithConcurrency } from './throttle'
@@ -70,13 +71,13 @@ async function walk(
     abortIfNeeded(signal)
     const built = await Promise.all(
       pendingFiles.map(async ({ rel, name, fh }) => {
-        const file = await fh.getFile()
+        const { size, lastModified } = await readFileHandleMetadata(fh)
         return {
           kind: 'file' as const,
           name,
           handle: fh,
-          size: file.size,
-          lastModified: file.lastModified,
+          size,
+          lastModified,
           relativePath: rel,
           tagStorageKey: rel,
         }
@@ -135,13 +136,13 @@ async function walkUntagged(
     abortIfNeeded(signal)
     const built = await Promise.all(
       pendingFiles.map(async ({ rel, name, fh }) => {
-        const file = await fh.getFile()
+        const { size, lastModified } = await readFileHandleMetadata(fh)
         return {
           kind: 'file' as const,
           name,
           handle: fh,
-          size: file.size,
-          lastModified: file.lastModified,
+          size,
+          lastModified,
           relativePath: rel,
           tagStorageKey: rel,
         }

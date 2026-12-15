@@ -101,6 +101,25 @@ describe('resolvePathToFileListItem', () => {
       resolvePathToFileListItem(root, 'missing.jpg')
     ).rejects.toMatchObject({ name: 'NotFoundError' })
   })
+
+  it('uses cached size and lastModified without calling getFile()', async () => {
+    const getFile = vi.fn(async () => {
+      throw new Error('must not call getFile')
+    })
+    const httpLike = {
+      kind: 'file',
+      name: 'clip.mp4',
+      size: 12345,
+      lastModified: 999999,
+      getFile,
+    } as unknown as FileSystemFileHandle
+    const root = makeDirHandle('root', {}, { 'clip.mp4': httpLike })
+
+    const item = await resolvePathToFileListItem(root, 'clip.mp4')
+    expect(item.size).toBe(12345)
+    expect(item.lastModified).toBe(999999)
+    expect(getFile).not.toHaveBeenCalled()
+  })
 })
 
 describe('resolveParentDirectoryAndFileName', () => {

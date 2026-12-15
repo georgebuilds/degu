@@ -1,10 +1,13 @@
 import { useCallback, useRef, useState } from 'preact/hooks'
+import { fetchStats, type StatsResponse } from '../lib/api-client'
 import { formatBytes } from '../lib/format-bytes'
+import { getActiveDriverOrNull } from '../lib/storage-driver'
 import {
   computeStorageStats,
   type StorageStatsProgress,
   type StorageStatsReport,
 } from '../lib/storage-stats'
+import { flushPendingTagIndex } from '../lib/tags'
 import { useFocusTrap } from '../lib/use-focus-trap'
 import { ProgressBar } from './ProgressBar.tsx'
 import { useModalEscape } from './use-modal-stack.ts'
@@ -55,6 +58,33 @@ function BarRow({
   )
 }
 
+function reportFromServerStats(stats: StatsResponse): StorageStatsReport {
+  const otherBytes = Math.max(
+    0,
+    stats.totalBytes - stats.byKind.image - stats.byKind.video
+  )
+  return {
+    totalBytes: stats.totalBytes,
+    fileCount: stats.totalFiles,
+    byKind: {
+      image: stats.byKind.image,
+      video: stats.byKind.video,
+      other: otherBytes,
+    },
+    byExtension: stats.byExt.map(e => ({
+      ext:
+        e.ext === '' || e.ext === '(none)'
+          ? '(no extension)'
+          : e.ext.startsWith('.')
+            ? e.ext
+            : `.${e.ext}`,
+      bytes: e.bytes,
+    })),
+    byTag: stats.byTag.map(t => ({ tag: t.tag, bytes: t.bytes })),
+    untaggedBytes: stats.untaggedBytes ?? 0,
+  }
+}
+
 export function StorageStatsModal({
   rootHandle,
   rootName,
@@ -77,10 +107,16 @@ export function StorageStatsModal({
     setProgress({ filesScanned: 0, dirsVisited: 0, bytesSoFar: 0 })
     setReport(null)
     try {
-      const r = await computeStorageStats(rootHandle, {
-        onProgress: setProgress,
-        progressEvery: 32,
-      })
+      let r: StorageStatsReport
+      if (getActiveDriverOrNull()?.kind === 'http') {
+        await flushPendingTagIndex()
+        r = reportFromServerStats(await fetchStats())
+      } else {
+        r = await computeStorageStats(rootHandle, {
+          onProgress: setProgress,
+          progressEvery: 32,
+        })
+      }
       setReport(r)
       setPhase('done')
     } catch (e) {

@@ -201,4 +201,42 @@ describe('findUntaggedFiles', () => {
       findUntaggedFiles(root, controller.signal)
     ).rejects.toMatchObject({ name: 'AbortError' })
   })
+
+  it('uses cached size and lastModified without calling getFile() in tagged and untagged walks', async () => {
+    const getFileTagged = vi.fn(async () => {
+      throw new Error('must not call getFile on tagged handle')
+    })
+    const getFileUntagged = vi.fn(async () => {
+      throw new Error('must not call getFile on untagged handle')
+    })
+    const taggedHandle = {
+      kind: 'file',
+      name: 'tagged.jpg',
+      size: 512,
+      lastModified: 1111,
+      getFile: getFileTagged,
+    } as unknown as FileSystemFileHandle
+    const untaggedHandle = {
+      kind: 'file',
+      name: 'untagged.jpg',
+      size: 768,
+      lastModified: 2222,
+      getFile: getFileUntagged,
+    } as unknown as FileSystemFileHandle
+
+    tagsByPath = { 'tagged.jpg': ['cat'] }
+    const root = makeDirHandle('root', [taggedHandle, untaggedHandle])
+
+    const taggedRes = await findFilesWithAllTags(root, ['cat'])
+    expect(taggedRes.files).toHaveLength(1)
+    expect(taggedRes.files[0]!.size).toBe(512)
+    expect(taggedRes.files[0]!.lastModified).toBe(1111)
+    expect(getFileTagged).not.toHaveBeenCalled()
+
+    const untaggedRes = await findUntaggedFiles(root)
+    expect(untaggedRes.files).toHaveLength(1)
+    expect(untaggedRes.files[0]!.size).toBe(768)
+    expect(untaggedRes.files[0]!.lastModified).toBe(2222)
+    expect(getFileUntagged).not.toHaveBeenCalled()
+  })
 })

@@ -352,4 +352,35 @@ describe('runNormalizeFilenames', () => {
     expect(report.skippedCollision).toBe(1)
     expect(report.renamed + report.skippedCollision + report.unchanged + report.skippedInvalid + report.failed.length).toBe(2)
   })
+
+  it('updates and flushes tag keys for files already renamed before mid-run abort', async () => {
+    const ac = new AbortController()
+    mockCollectAllMediaRelativePaths.mockResolvedValue([
+      'vacation-a.jpg',
+      'vacation-b.jpg',
+    ])
+    const fileA = makeFile('vacation-a.jpg', async () => {
+      ac.abort()
+    })
+    const fileB = makeFile('vacation-b.jpg')
+    const root = makeDir('root', [fileA, fileB])
+
+    const report = await runNormalizeFilenames(
+      root as unknown as FileSystemDirectoryHandle,
+      ['vacation-'],
+      { signal: ac.signal }
+    )
+
+    expect(report.aborted).toBe(true)
+    expect(report.renamed).toBe(1)
+    expect(report.successfulRenames).toEqual([
+      { from: 'vacation-a.jpg', to: 'a.jpg' },
+    ])
+    expect(fileB.move).not.toHaveBeenCalled()
+    expect(mockRenameTagStorageKeysBatch).toHaveBeenCalledTimes(1)
+    expect(mockRenameTagStorageKeysBatch).toHaveBeenCalledWith([
+      { from: 'vacation-a.jpg', to: 'a.jpg' },
+    ])
+    expect(mockFlushTagIndex).toHaveBeenCalledTimes(1)
+  })
 })

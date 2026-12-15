@@ -298,7 +298,7 @@ func parseLegacyIndex(raw []byte) (*parsedLegacy, error) {
 					loopIDsByPath[clean] = seenLoopIDs
 				}
 				for _, l := range meta.VideoLoops[raw] {
-					if l.ID == "" || l.EndSec <= l.StartSec {
+					if !isValidVideoLoop(l) {
 						out.SkippedMalformed++
 						continue
 					}

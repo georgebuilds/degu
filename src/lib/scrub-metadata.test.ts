@@ -437,4 +437,33 @@ describe('runScrubMetadata', () => {
       true
     )
   })
+
+  it('aborts instead of closing writable when write() fails', async () => {
+    mockScrubFileWithFFmpeg.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    const write = vi.fn(async () => {
+      throw new Error('ENOSPC: disk full')
+    })
+    const close = vi.fn(async () => {})
+    const abort = vi.fn(async () => {})
+    const fh: MockFileHandle = {
+      ...makeFile('clip.mp4'),
+      async createWritable() {
+        return { write, close, abort } as unknown as MockWritable
+      },
+    }
+    const root = makeDir('root', [fh])
+
+    const report = await runScrubMetadata(
+      root as unknown as FileSystemDirectoryHandle,
+      { kind: 'paths', paths: ['clip.mp4'] },
+      { mode: 'strip' }
+    )
+
+    expect(report.scrubbed).toBe(0)
+    expect(report.failed).toEqual([
+      { path: 'clip.mp4', message: 'ENOSPC: disk full' },
+    ])
+    expect(abort).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
+  })
 })

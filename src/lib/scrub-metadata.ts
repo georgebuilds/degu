@@ -178,9 +178,17 @@ export async function runScrubMetadata(
         // Re-wrap: ffmpeg.wasm returns Uint8Array<ArrayBufferLike> backed by
         // SharedArrayBuffer; FSA write() and Blob() want a plain ArrayBuffer.
         await writable.write(new Blob([new Uint8Array(data)]))
-      } finally {
-        await writable.close()
+      } catch (writeErr) {
+        if (typeof writable.abort === 'function') {
+          try {
+            await writable.abort()
+          } catch {
+            /* preserve original write failure */
+          }
+        }
+        throw writeErr
       }
+      await writable.close()
 
       successfulScrubs.push({ path })
       scrubbed++

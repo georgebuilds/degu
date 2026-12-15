@@ -49,6 +49,16 @@ export function NormalizeFilenamesModal({
         signal: ac.signal,
         onProgress: p => setProgress(p),
       })
+      if (r.aborted) {
+        onComplete(r)
+        if (r.tagIndexFlushError) {
+          setReport(r)
+          setPhase('report')
+        } else {
+          onClose()
+        }
+        return
+      }
       setReport(r)
       setPhase('report')
       onComplete(r)

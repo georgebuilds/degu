@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 )
 
 // VideoLoop is a saved A–B loop range on a video file.
@@ -11,6 +12,13 @@ type VideoLoop struct {
 	ID       string  `json:"id"`
 	StartSec float64 `json:"startSec"`
 	EndSec   float64 `json:"endSec"`
+}
+
+func isValidVideoLoop(l VideoLoop) bool {
+	return l.ID != "" &&
+		!math.IsNaN(l.StartSec) && !math.IsInf(l.StartSec, 0) &&
+		!math.IsNaN(l.EndSec) && !math.IsInf(l.EndSec, 0) &&
+		l.StartSec >= 0 && l.EndSec > l.StartSec
 }
 
 // TagState is the full set of tag-adjacent state for the current root.
@@ -197,7 +205,7 @@ func SaveTagState(ctx context.Context, db *sql.DB, state *TagState) error {
 		}
 		for path, loops := range state.VideoLoops {
 			for _, loop := range loops {
-				if loop.ID == "" || loop.EndSec <= loop.StartSec {
+				if !isValidVideoLoop(loop) {
 					continue
 				}
 				if _, err := stmt.ExecContext(ctx, path, loop.ID, loop.StartSec, loop.EndSec); err != nil {

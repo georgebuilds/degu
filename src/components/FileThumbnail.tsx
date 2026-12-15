@@ -258,7 +258,11 @@ export const FileThumbnail = memo(function FileThumbnail({
 
 type FolderThumbnailProps = {
   item: DirListItem
-  onOpen: (name: string, handle: FileSystemDirectoryHandle) => void
+  onOpen: (
+    name: string,
+    handle: FileSystemDirectoryHandle,
+    relativePath?: string
+  ) => void
 }
 
 export const FolderThumbnail = memo(function FolderThumbnail({ item, onOpen }: FolderThumbnailProps) {
@@ -266,7 +270,11 @@ export const FolderThumbnail = memo(function FolderThumbnail({ item, onOpen }: F
     <button
       type="button"
       class="flex flex-col overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900/50 text-left transition hover:border-sky-500/50 hover:bg-zinc-900"
-      onClick={() => onOpen(item.name, item.handle)}
+      onClick={() =>
+        item.relativePath
+          ? onOpen(item.name, item.handle, item.relativePath)
+          : onOpen(item.name, item.handle)
+      }
     >
       <div class="flex aspect-square items-center justify-center bg-zinc-950/80 text-5xl text-sky-400/90">
         📁

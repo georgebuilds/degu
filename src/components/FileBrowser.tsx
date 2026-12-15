@@ -56,6 +56,7 @@ import {
   parseHashToSegments,
   stackHandlesToSegments,
 } from '../lib/hash-location'
+import { readFileHandleMetadata } from '../lib/file-metadata'
 import { resolveDirectoryStack } from '../lib/resolve-directory-stack'
 import { FileContextMenu } from './FileContextMenu.tsx'
 import { FileRow, type DirListItem, type FileListItem } from './FileRow.tsx'
@@ -115,25 +116,10 @@ function compareDirListItems(a: DirListItem, b: DirListItem, mode: SortMode): nu
   return a.name.localeCompare(b.name)
 }
 
-/**
- * Read size + lastModified from a file handle without paying for a full
- * fetch when the handle already exposes them. The HTTP shim
- * (HttpFileHandle) carries both as own properties; the FSA spec puts them
- * on the resulting File only, so we fall back to getFile() there.
- */
-async function readEntrySizeMtime(
-  fh: FileSystemFileHandle
-): Promise<{ size: number; lastModified: number }> {
-  const cached = fh as unknown as { size?: unknown; lastModified?: unknown }
-  if (typeof cached.size === 'number' && typeof cached.lastModified === 'number') {
-    return { size: cached.size, lastModified: cached.lastModified }
-  }
-  const file = await fh.getFile()
-  return { size: file.size, lastModified: file.lastModified }
-}
-
 export function FileBrowser({ rootHandle }: FileBrowserProps) {
   const [stack, setStack] = useState<FileSystemDirectoryHandle[]>([rootHandle])
+  const stackRef = useRef<FileSystemDirectoryHandle[]>(stack)
+  stackRef.current = stack
   const [dirs, setDirs] = useState<DirListItem[]>([])
   const [files, setFiles] = useState<FileListItem[]>([])
   const [fileTags, setFileTags] = useState<Record<string, string[]>>({})
@@ -287,7 +273,7 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
       // exposes them; the FSA spec doesn't, so fall back to getFile()).
       const resolvedFiles = await Promise.all(
         rawFileHandles.map(async ({ fh, name }) => {
-          const { size, lastModified } = await readEntrySizeMtime(fh)
+          const { size, lastModified } = await readFileHandleMetadata(fh)
           const tagStorageKey = tagStorageKeyForFileInStack(stack, name)
           return {
             kind: 'file' as const,
@@ -718,13 +704,19 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
     return arr
   }, [displayDirs, sortMode])
 
+  const tagSortFileTags =
+    sortMode === 'tags-asc' || sortMode === 'tags-desc' ? fileTags : null
+
   const sortedDisplayFiles = useMemo(() => {
     const arr = [...filteredFiles]
     if (sortMode === 'tags-asc' || sortMode === 'tags-desc') {
       // Decorate: one pass to build tag-count map, then sort — O(N) lookups vs O(N log N)
       const tagCountMap = new Map<string, number>()
       for (const f of arr) {
-        tagCountMap.set(f.tagStorageKey, getTags(f.tagStorageKey).length)
+        tagCountMap.set(
+          f.tagStorageKey,
+          (tagSortFileTags?.[f.tagStorageKey] ?? getTags(f.tagStorageKey)).length
+        )
       }
       const dir = sortMode === 'tags-asc' ? 1 : -1
       arr.sort((a, b) => {
@@ -736,7 +728,7 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
       arr.sort((a, b) => compareFileListItems(a, b, sortMode))
     }
     return arr
-  }, [filteredFiles, sortMode])
+  }, [filteredFiles, sortMode, tagSortFileTags])
 
   const selectedFiles = useMemo(
     () =>
@@ -843,7 +835,38 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
   }, [])
 
   const openDir = useCallback(
-    (_name: string, handle: FileSystemDirectoryHandle) => {
+    (
+      _name: string,
+      handle: FileSystemDirectoryHandle,
+      relativePath?: string
+    ) => {
+      const relSegments = relativePath
+        ? relativePath.split('/').filter(Boolean)
+        : []
+      if (relSegments.length > 1) {
+        const baseStack = stackRef.current
+        const baseDir = baseStack[baseStack.length - 1] ?? rootHandle
+        void (async () => {
+          try {
+            const resolvedTail = await resolveDirectoryStack(
+              baseDir,
+              relSegments
+            )
+            if (stackRef.current !== baseStack) return
+            const next = [...baseStack, ...resolvedTail.slice(1)]
+            setStack(next)
+            const segs = stackHandlesToSegments(next)
+            history.pushState(
+              { path: segs.join('/') },
+              '',
+              hashUrlFromSegments(segs)
+            )
+          } catch {
+            /* directory disappeared between search and click */
+          }
+        })()
+        return
+      }
       setStack(s => {
         const next = [...s, handle]
         queueMicrotask(() => {
@@ -857,7 +880,7 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
         return next
       })
     },
-    []
+    [rootHandle]
   )
 
   const goBreadcrumb = useCallback((index: number) => {
@@ -1757,13 +1780,18 @@ export function FileBrowser({ rootHandle }: FileBrowserProps) {
                       try {
                         const blobFile = await f.handle.getFile()
                         const mime = blobFile.type
+                        const baseMime = mime.split(';')[0]?.trim().toLowerCase() ?? ''
+                        const isSvg =
+                          baseMime === 'image/svg+xml' ||
+                          f.name.toLowerCase().endsWith('.svg')
                         const isMedia =
-                          mime.startsWith('image/') ||
-                          mime.startsWith('video/') ||
-                          mime.startsWith('audio/')
+                          !isSvg &&
+                          (baseMime.startsWith('image/') ||
+                            baseMime.startsWith('video/') ||
+                            baseMime.startsWith('audio/'))
                         if (!isMedia) {
                           console.warn(
-                            `Refusing to open "${f.name}" in a new tab: type "${mime || 'unknown'}" is not a known image/video/audio type.`
+                            `Refusing to open "${f.name}" in a new tab: type "${mime || 'unknown'}" is not a safe image/video/audio type.`
                           )
                           return
                         }

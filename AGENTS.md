@@ -141,6 +141,7 @@ src/
     legacy-index-api.ts # Client for /api/legacy-index/*: status probe + SSE-streamed import
     throttle.ts         # throttleVoid / throttle / mapWithConcurrency
     format-bytes.ts     # Human-readable byte size
+    file-metadata.ts    # Read cached size/mtime from HTTP handles before falling back to getFile()
     format-media-time.ts # Seconds → m:ss / h:mm:ss
     storage-stats.ts    # One walk → totalBytes, byKind, byExtension, byTag, untaggedBytes
     normalize-filenames.ts # Plan + execute bulk substring removal in basenames; rewrites tag keys; flushes index
@@ -259,6 +260,7 @@ When the Go server detects an importable legacy `index.json` at the connected ro
   [`hash-location`](src/lib/hash-location.test.ts),
   [`throttle`](src/lib/throttle.test.ts),
   [`format-bytes`](src/lib/format-bytes.test.ts),
+  [`file-metadata`](src/lib/file-metadata.test.ts),
   [`format-media-time`](src/lib/format-media-time.test.ts),
   [`storage-stats`](src/lib/storage-stats.test.ts),
   [`tag-filter-paths`](src/lib/tag-filter-paths.test.ts),

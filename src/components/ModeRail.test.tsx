@@ -25,6 +25,22 @@ describe('ModeRail', () => {
     expect(screen.getByText('my-folder')).toBeTruthy()
   })
 
+  it('hides the People button when showPeople is false', () => {
+    render(
+      <ModeRail
+        mode="triage"
+        onModeChange={vi.fn()}
+        rootFolderName="my-folder"
+        onOpenSettings={vi.fn()}
+        showPeople={false}
+      />
+    )
+    expect(screen.getByRole('button', { name: /^Triage/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Library/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Tags/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^People/i })).toBeNull()
+  })
+
   it('marks the active mode with aria-current="page"', () => {
     render(
       <ModeRail

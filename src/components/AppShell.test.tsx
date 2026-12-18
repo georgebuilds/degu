@@ -2,6 +2,12 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FsaDriver } from '../lib/fsa-driver.ts'
+import {
+  clearActiveDriver,
+  setActiveDriver,
+  type StorageDriver,
+} from '../lib/storage-driver.ts'
 import type { AppMode } from './ModeRail.tsx'
 
 const mockSettings = vi.hoisted(() => ({
@@ -47,14 +53,27 @@ import { AppShell } from './AppShell.tsx'
 
 const rootHandle = { name: 'photos' } as unknown as FileSystemDirectoryHandle
 
+function makeHttpDriver(): StorageDriver {
+  return {
+    kind: 'http',
+    capabilities: { people: true },
+    rootHandle,
+    rootName: rootHandle.name,
+    loadTags: async () => ({ tags: {}, videoLoops: {}, tagCreatedAt: {}, lastReviewed: {} }),
+    saveTags: async () => {},
+  }
+}
+
 beforeEach(() => {
   mockSettings.startMode = 'triage'
   mockSettings.introDismissed = false
   mockSettings.introListeners.clear()
+  setActiveDriver(makeHttpDriver())
 })
 
 afterEach(() => {
   cleanup()
+  clearActiveDriver()
 })
 
 describe('AppShell', () => {
@@ -93,6 +112,44 @@ describe('AppShell', () => {
     mockSettings.introDismissed = true
     render(<AppShell rootHandle={rootHandle} />)
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('honors a saved people start mode when the driver supports people', () => {
+    mockSettings.startMode = 'people'
+    render(<AppShell rootHandle={rootHandle} />)
+    expect(screen.getByTestId('people-screen')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /^People/i }).getAttribute('aria-current')
+    ).toBe('page')
+  })
+
+  it('hides People mode in FSA mode and falls back to Triage when people was saved', () => {
+    setActiveDriver(FsaDriver.forTesting(rootHandle))
+    mockSettings.startMode = 'people'
+    render(<AppShell rootHandle={rootHandle} />)
+    expect(screen.queryByRole('button', { name: /^People/i })).toBeNull()
+    expect(screen.queryByTestId('people-screen')).toBeNull()
+    expect(screen.getByTestId('triage-screen')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /^Triage/i }).getAttribute('aria-current')
+    ).toBe('page')
+  })
+
+  it('still honors library and tags start modes in FSA mode', () => {
+    setActiveDriver(FsaDriver.forTesting(rootHandle))
+    mockSettings.startMode = 'tags'
+    render(<AppShell rootHandle={rootHandle} />)
+    expect(screen.queryByRole('button', { name: /^People/i })).toBeNull()
+    expect(screen.getByTestId('tags-screen')).toBeTruthy()
+  })
+
+  it('fails closed when no active driver is connected', () => {
+    clearActiveDriver()
+    mockSettings.startMode = 'people'
+    render(<AppShell rootHandle={rootHandle} />)
+    expect(screen.queryByRole('button', { name: /^People/i })).toBeNull()
+    expect(screen.queryByTestId('people-screen')).toBeNull()
+    expect(screen.getByTestId('triage-screen')).toBeTruthy()
   })
 
   it('opens and closes the settings modal', () => {

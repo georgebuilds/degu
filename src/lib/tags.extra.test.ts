@@ -31,6 +31,7 @@ function makeFakeDriver(initial?: Partial<TagPayload>): FakeDriver {
   )
   return {
     kind: 'http',
+    capabilities: { people: true },
     rootHandle: {} as FileSystemDirectoryHandle,
     rootName: 'root',
     loadTags,

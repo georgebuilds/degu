@@ -34,6 +34,7 @@ describe('HttpDriver.detect', () => {
     const driver = await HttpDriver.detect()
     expect(driver).toBeInstanceOf(HttpDriver)
     expect(driver?.kind).toBe('http')
+    expect(driver?.capabilities.people).toBe(true)
     expect(driver?.rootName).toBe('Media')
     expect(driver?.rootHandle).toBeDefined()
     expect(fetch).toHaveBeenCalledWith(

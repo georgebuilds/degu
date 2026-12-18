@@ -29,6 +29,7 @@ import { useFileBlobURL } from '../lib/use-blob-url.ts'
 import { generateUUID } from '../lib/uuid.ts'
 import { useModalEscape } from './use-modal-stack.ts'
 import { FaceOverlay } from './FaceOverlay.tsx'
+import { hasDriverCapability } from '../lib/storage-driver.ts'
 
 type PreviewModalProps = {
   fileHandle: FileSystemFileHandle
@@ -106,6 +107,7 @@ export function PreviewModal({
   const [newTagDialogOpen, setNewTagDialogOpen] = useState(false)
   const newTagTriggerRef = useRef<HTMLButtonElement | null>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)
+  const peopleSupported = hasDriverCapability('people')
 
   useFocusTrap(dialogRef, true)
 
@@ -486,7 +488,9 @@ export function PreviewModal({
                 alt=""
                 class="mx-auto max-h-[80vh] max-w-full object-contain"
               />
-              <FaceOverlay tagStorageKey={tagStorageKey} imgRef={imgRef} />
+              {peopleSupported ? (
+                <FaceOverlay tagStorageKey={tagStorageKey} imgRef={imgRef} />
+              ) : null}
             </div>
           ) : (
             <div class="flex flex-col gap-4">

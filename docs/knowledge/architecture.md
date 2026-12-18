@@ -5,7 +5,7 @@ tags: ["architecture", "go", "preact", "wails", "offline"]
 status: "stable"
 generated:
   by: "human:george"
-  at: "2026-12-07T00:00:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 
 # Architecture
@@ -20,10 +20,10 @@ generated:
 
 ## Frontend Driver Abstraction
 
-All screens and pure helpers operate against the `StorageDriver` contract (`src/lib/storage-driver.ts`):
+All screens and pure helpers operate against the `StorageDriver` contract (`src/lib/storage-driver.ts`), which exposes `DriverCapabilities` (`hasDriverCapability`) for HTTP-only features:
 
-- `HttpDriver` (`src/lib/http-driver.ts`) exposes an FSA-shaped `HttpDirectoryHandle` (`src/lib/http-handles.ts`) backed by `/api/*` (`src/lib/api-client.ts`).
-- `FsaDriver` (`src/lib/fsa-driver.ts`) wraps a native `FileSystemDirectoryHandle` persisted across reloads in IndexedDB (`src/lib/handle-store.ts`).
+- `HttpDriver` (`src/lib/http-driver.ts`) exposes an FSA-shaped `HttpDirectoryHandle` (`src/lib/http-handles.ts`) backed by `/api/*` (`src/lib/api-client.ts`), with `capabilities.people = true`.
+- `FsaDriver` (`src/lib/fsa-driver.ts`) wraps a native `FileSystemDirectoryHandle` persisted across reloads in IndexedDB (`src/lib/handle-store.ts`), with `capabilities.people = false`.
 
 ## Embedded Assets and Cross-Origin Isolation
 

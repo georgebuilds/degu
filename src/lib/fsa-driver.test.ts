@@ -34,6 +34,13 @@ function makeFailingHandle() {
 }
 
 describe('FsaDriver.saveTags', () => {
+  it('advertises people capability as false', () => {
+    const { handle } = makeFailingHandle()
+    const driver = FsaDriver.forTesting(handle)
+    expect(driver.kind).toBe('fsa')
+    expect(driver.capabilities.people).toBe(false)
+  })
+
   it('removes the orphaned tmp file when the writable write throws', async () => {
     const { handle, removeEntry, close, writable } = makeFailingHandle()
     const driver = FsaDriver.forTesting(handle)

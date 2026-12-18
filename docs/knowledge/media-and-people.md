@@ -5,7 +5,7 @@ tags: ["media", "ffmpeg", "thumbnails", "people", "metadata"]
 status: "stable"
 generated:
   by: "human:george"
-  at: "2026-12-07T00:00:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 
 # Media, FFmpeg, and People
@@ -28,6 +28,7 @@ generated:
 ## People Mode and Manual Face Regions
 
 - **Manual Face Tagging (`PeopleScreen.tsx`, `FaceOverlay.tsx`, `src/lib/people.ts`):** Server/desktop mode supports creating, renaming, and deleting people, drawing normalized (`x`, `y`, `w`, `h`) face-region boxes over image previews, assigning them to people, and browsing all images tagged to a person. Face tagging is strictly manual; there is no automated face recognition or clustering.
+- **Driver Capability Gating (`DriverCapabilities.people`):** `ModeRail`, `SettingsModal`, `AppShell`, and `PreviewModal` gate People mode and `FaceOverlay` on `hasDriverCapability('people')`. In Drop-on-Drive FSA mode (`capabilities.people = false`), People controls and the image `Faces` overlay are hidden, and a saved `people` default start screen falls back to **Triage** without overwriting `localStorage`.
 - **Lifecycle Integrity:** Deleting or renaming media files or folders automatically cleans up or rewrites `face_region.rel_path` rows in `degu.db`.
 
 ## Related

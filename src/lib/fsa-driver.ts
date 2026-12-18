@@ -18,6 +18,7 @@ import {
   parseIndexPayload,
 } from './index-json'
 import type {
+  DriverCapabilities,
   StorageDriver,
   TagPayload,
 } from './storage-driver'
@@ -53,6 +54,7 @@ export function isFileSystemAccessSupported(): boolean {
 
 export class FsaDriver implements StorageDriver {
   readonly kind = 'fsa' as const
+  readonly capabilities: DriverCapabilities = { people: false }
   readonly rootHandle: FileSystemDirectoryHandle
   readonly rootName: string
 

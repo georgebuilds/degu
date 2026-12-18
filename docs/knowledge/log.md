@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-18
+
+- Added `DriverCapabilities` (`people`) and `hasDriverCapability` to `StorageDriver`, hiding People mode (`ModeRail`, `SettingsModal`, `AppShell`, falling back to Triage when `people` was saved) and `FaceOverlay` in `PreviewModal` when running in Drop-on-Drive FSA mode without a Go backend. See [Architecture](architecture.md) and [Media, FFmpeg, and People](media-and-people.md).
+
 ## 2026-12-15
 
 - Hardened `/api/file/*` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox` for SVG files, and blocked opening `image/svg+xml` via same-origin `blob:` URLs in "View in a new tab". See [Storage and HTTP API](storage-and-api.md).

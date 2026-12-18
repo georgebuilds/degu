@@ -32,6 +32,16 @@ import type { TimestampMap, VideoLoop } from './index-json'
 export type StorageDriverKind = 'http' | 'fsa'
 
 /**
+ * Optional feature flags advertised by a storage driver. HTTP-only features
+ * (such as People & manual face regions) set their flag to `false` or omit it
+ * on drivers without backing storage.
+ */
+export type DriverCapabilities = {
+  /** People & manual face-region CRUD backed by `/api/people` and `/api/faces`. */
+  readonly people?: boolean
+}
+
+/**
  * Tag + video-loop + timestamp payload, normalised across both drivers.
  * HttpDriver fetches it from `/api/tags`. FsaDriver reads `index.json` at root.
  */
@@ -49,6 +59,9 @@ export type SaveTagsOptions = {
 
 export type StorageDriver = {
   readonly kind: StorageDriverKind
+
+  /** Feature capabilities supported by this driver. */
+  readonly capabilities: DriverCapabilities
 
   /** Root directory the SPA is scoped to. FSA-shaped for component compatibility. */
   readonly rootHandle: FileSystemDirectoryHandle
@@ -85,4 +98,12 @@ export function getActiveDriver(): StorageDriver {
 /** Returns null instead of throwing — for boot-time code that runs before connection. */
 export function getActiveDriverOrNull(): StorageDriver | null {
   return active
+}
+
+/** Returns true only when the active (or provided) driver advertises `capability`. */
+export function hasDriverCapability(
+  capability: keyof DriverCapabilities,
+  driver: StorageDriver | null = getActiveDriverOrNull()
+): boolean {
+  return Boolean(driver?.capabilities?.[capability])
 }

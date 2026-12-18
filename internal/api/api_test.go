@@ -306,6 +306,27 @@ func TestStatsBreakdowns(t *testing.T) {
 	if tagBytes["family"] == 0 || tagBytes["trip"] == 0 {
 		t.Errorf("byTag missing rows: %+v", got.ByTag)
 	}
+	if got.UntaggedBytes != 0 {
+		t.Errorf("UntaggedBytes: got %d, want 0 when all files are tagged", got.UntaggedBytes)
+	}
+
+	// Add an untagged image and verify UntaggedBytes reflects its exact size.
+	untaggedBody := []byte("untagged-image-bytes")
+	if err := os.WriteFile(filepath.Join(root, "plain.png"), untaggedBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := srv.Client().Get(srv.URL + "/api/stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	var got2 StatsResponse
+	if err := json.NewDecoder(res2.Body).Decode(&got2); err != nil {
+		t.Fatal(err)
+	}
+	if got2.UntaggedBytes != int64(len(untaggedBody)) {
+		t.Errorf("UntaggedBytes: got %d, want %d", got2.UntaggedBytes, len(untaggedBody))
+	}
 }
 
 func TestSafeJoinRejectsSymlinkEscape(t *testing.T) {

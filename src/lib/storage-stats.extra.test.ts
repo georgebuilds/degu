@@ -140,4 +140,23 @@ describe('computeStorageStats', () => {
     expect(progress).toEqual([2, 4, 5])
   })
 
+  it('uses cached numeric size on HTTP handles without calling getFile()', async () => {
+    const getFile = vi.fn(async () => {
+      throw new Error('must not download full media bytes')
+    })
+    const httpLike = {
+      kind: 'file',
+      name: 'movie.mp4',
+      size: 4096,
+      lastModified: 1700000000000,
+      getFile,
+    } as unknown as FileSystemFileHandle
+    const root = makeDirHandle('root', [httpLike])
+
+    const report = await computeStorageStats(root)
+    expect(report.totalBytes).toBe(4096)
+    expect(report.fileCount).toBe(1)
+    expect(report.byKind.video).toBe(4096)
+    expect(getFile).not.toHaveBeenCalled()
+  })
 })

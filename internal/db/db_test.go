@@ -465,3 +465,66 @@ func TestOpenDirectoryWithLiteralBackslashOnUnix(t *testing.T) {
 		t.Errorf("degu.db missing at expected path: %v", err)
 	}
 }
+
+func TestNegativeStartSecVideoLoopsSkipped(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+
+	if err := os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacyJSON := `{
+		"__degu": {
+			"videoLoops": {
+				"clip.mp4": [
+					{"id": "bad-neg", "startSec": -1.5, "endSec": 4.0},
+					{"id": "good", "startSec": 0.0, "endSec": 2.5}
+				]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, legacyIndexFilename), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+
+	res, err := ImportLegacyIndex(ctx, d, dir, nil)
+	if err != nil {
+		t.Fatalf("ImportLegacyIndex should skip negative startSec instead of failing CHECK: %v", err)
+	}
+	if res.SkippedMalformed != 1 {
+		t.Errorf("SkippedMalformed: got %d, want 1", res.SkippedMalformed)
+	}
+	state, err := LoadTagState(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.VideoLoops["clip.mp4"]) != 1 || state.VideoLoops["clip.mp4"][0].ID != "good" {
+		t.Errorf("imported loops: got %+v, want only 'good'", state.VideoLoops["clip.mp4"])
+	}
+
+	// SaveTagState must also skip negative startSec loops without aborting the transaction.
+	err = SaveTagState(ctx, d, &TagState{
+		VideoLoops: map[string][]VideoLoop{
+			"clip.mp4": {
+				{ID: "neg-save", StartSec: -0.5, EndSec: 3.0},
+				{ID: "valid-save", StartSec: 1.0, EndSec: 5.0},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveTagState should skip negative startSec instead of failing CHECK: %v", err)
+	}
+	state2, err := LoadTagState(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state2.VideoLoops["clip.mp4"]) != 1 || state2.VideoLoops["clip.mp4"][0].ID != "valid-save" {
+		t.Errorf("saved loops: got %+v, want only 'valid-save'", state2.VideoLoops["clip.mp4"])
+	}
+}

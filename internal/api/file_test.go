@@ -359,3 +359,32 @@ func TestFileDeleteCleansUpFaceRegions(t *testing.T) {
 		t.Errorf("unrelated face_region should survive: %v (err=%v)", regions, err)
 	}
 }
+
+func TestFileSVGSetsSandboxCSPAndNoSniff(t *testing.T) {
+	root := t.TempDir()
+	svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
+	if err := os.WriteFile(filepath.Join(root, "icon.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(FileHandler(root, nil))
+	defer srv.Close()
+
+	res, err := srv.Client().Get(srv.URL + "/api/file/icon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "image/svg+xml" {
+		t.Errorf("Content-Type: got %q, want image/svg+xml", ct)
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); csp != "sandbox" {
+		t.Errorf("Content-Security-Policy: got %q, want sandbox", csp)
+	}
+	if nosniff := res.Header.Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Errorf("X-Content-Type-Options: got %q, want nosniff", nosniff)
+	}
+}

@@ -26,6 +26,7 @@ export type StatsResponse = {
   byKind: StatsKindBreakdown
   byExt: StatsExtension[]
   byTag: StatsTagBreakdown[]
+  untaggedBytes?: number
 }
 
 export type InfoResponse = {

@@ -79,8 +79,13 @@ func FileHandler(root string, d *sql.DB) http.Handler {
 
 		// Pin the content type by extension so browsers don't have to sniff;
 		// http.ServeContent will fall back to sniffing if we don't set it.
-		if ct := mimeByExt(abs); ct != "" {
+		ct := mimeByExt(abs)
+		if ct != "" {
 			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if isSVGContentType(ct, abs) {
+			w.Header().Set("Content-Security-Policy", "sandbox")
 		}
 		w.Header().Set("Accept-Ranges", "bytes")
 		// Relax the SPA-shell CORP header for media bytes — the originGuard
@@ -185,6 +190,16 @@ func mimeByExt(path string) string {
 		return "image/heic"
 	case ".avif":
 		return "image/avif"
+	case ".svg":
+		return "image/svg+xml"
 	}
 	return mime.TypeByExtension(ext)
+}
+
+func isSVGContentType(ct, path string) bool {
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(ct)
+	return err == nil && strings.EqualFold(mediaType, "image/svg+xml")
 }

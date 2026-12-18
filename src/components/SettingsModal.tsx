@@ -5,6 +5,7 @@ import {
   loadDefaultStartMode,
   saveDefaultStartMode,
 } from '../lib/settings'
+import { hasDriverCapability } from '../lib/storage-driver'
 import { useFocusTrap } from '../lib/use-focus-trap'
 import { LibraryIcon, PeopleIcon, TagsIcon, TriageIcon } from './mode-icons.tsx'
 import type { AppMode } from './ModeRail.tsx'
@@ -43,19 +44,25 @@ const modeChoices = [
 ]
 
 export function SettingsModal({ onClose }: SettingsModalProps) {
-  const [defaultMode, setDefaultMode] = useState<AppMode>(() =>
-    loadDefaultStartMode()
-  )
+  const peopleSupported = hasDriverCapability('people')
+  const visibleModeChoices = peopleSupported
+    ? modeChoices
+    : modeChoices.filter(choice => choice.value !== 'people')
+  const [defaultMode, setDefaultMode] = useState<AppMode>(() => {
+    const saved = loadDefaultStartMode()
+    return saved === 'people' && !peopleSupported ? 'triage' : saved
+  })
   const dialogRef = useRef<HTMLDivElement>(null)
   useFocusTrap(dialogRef, true)
   useModalEscape(true, onClose)
 
   const select = useCallback((next: AppMode) => {
+    if (next === 'people' && !peopleSupported) return
     setDefaultMode(next)
     saveDefaultStartMode(next)
     // Picking a value is unambiguous proof the user saw the setting.
     if (!isIntroDismissed()) dismissIntro()
-  }, [])
+  }, [peopleSupported])
 
   return (
     <div
@@ -111,7 +118,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             aria-label="Default start screen"
             class="mt-4 grid grid-cols-3 gap-2.5"
           >
-            {modeChoices.map(choice => {
+            {visibleModeChoices.map(choice => {
               const active = defaultMode === choice.value
               return (
                 <button

@@ -51,36 +51,78 @@ export function TriageScreen({ rootHandle, rootFolderName }: TriageScreenProps) 
   const tagIndexVersion = useTagIndexVersion()
   const queueRef = useRef<Item[] | null>(null)
   const cursorRef = useRef(0)
+  const rootHandleRef = useRef<FileSystemDirectoryHandle | null>(null)
   queueRef.current = queue
   cursorRef.current = cursor
 
   useEffect(() => {
     let cancelled = false
-    const isInitial = queueRef.current === null
+    const rootChanged = rootHandleRef.current !== rootHandle
+    const isInitial = queueRef.current === null || rootChanged
     if (isInitial) {
       setQueue(null)
       setScanError(null)
+      if (rootChanged) {
+        queueRef.current = null
+        cursorRef.current = 0
+      }
     }
     void (async () => {
       try {
         const paths = await collectAllMediaRelativePaths(rootHandle)
         if (cancelled) return
-        const items: Item[] = paths.map(p => ({
-          path: p,
-          tagCount: getTags(p).length,
-        }))
-        items.sort(
-          (a, b) => a.tagCount - b.tagCount || a.path.localeCompare(b.path)
-        )
-        const prevQueue = queueRef.current
-        const prevCursor = cursorRef.current
+        rootHandleRef.current = rootHandle
+        const prevQueue = rootChanged ? null : queueRef.current
+        const prevCursor = rootChanged ? 0 : cursorRef.current
         const prevPath =
           prevQueue && prevCursor < prevQueue.length
             ? prevQueue[prevCursor]!.path
             : null
+
+        let items: Item[]
+        if (prevQueue === null) {
+          items = paths.map(p => ({
+            path: p,
+            tagCount: getTags(p).length,
+          }))
+          items.sort(
+            (a, b) => a.tagCount - b.tagCount || a.path.localeCompare(b.path)
+          )
+        } else {
+          // Freeze queued order for the session so tagging does not skip unvisited files.
+          const pathSet = new Set(paths)
+          const seen = new Set<string>()
+          items = []
+          for (const prev of prevQueue) {
+            if (pathSet.has(prev.path)) {
+              seen.add(prev.path)
+              items.push({
+                path: prev.path,
+                tagCount: getTags(prev.path).length,
+              })
+            }
+          }
+          const added: Item[] = []
+          for (const p of paths) {
+            if (!seen.has(p)) {
+              added.push({ path: p, tagCount: getTags(p).length })
+            }
+          }
+          if (added.length > 0) {
+            added.sort(
+              (a, b) => a.tagCount - b.tagCount || a.path.localeCompare(b.path)
+            )
+            items.push(...added)
+          }
+        }
+
         setQueue(items)
-        if (prevPath === null) {
+        if (prevQueue === null) {
           setCursor(0)
+          return
+        }
+        if (prevPath === null) {
+          setCursor(Math.min(prevCursor, items.length))
           return
         }
         const newIdx = items.findIndex(it => it.path === prevPath)
@@ -88,10 +130,10 @@ export function TriageScreen({ rootHandle, rootFolderName }: TriageScreenProps) 
           setCursor(newIdx)
           return
         }
-        // Current item is gone (e.g. became fully reviewed and filtered out);
+        // Current item is gone (e.g. deleted from disk);
         // try the next sibling from the previous queue, then clamp.
-        for (let i = prevCursor + 1; i < prevQueue!.length; i++) {
-          const nextPath = prevQueue![i]!.path
+        for (let i = prevCursor + 1; i < prevQueue.length; i++) {
+          const nextPath = prevQueue[i]!.path
           const j = items.findIndex(it => it.path === nextPath)
           if (j !== -1) {
             setCursor(j)

@@ -36,6 +36,23 @@ function sampleReport(): StorageStatsReport {
   }
 }
 
+const mockFetchStats = vi.hoisted(() => vi.fn())
+const mockFlushPendingTagIndex = vi.hoisted(() => vi.fn(async () => {}))
+const mockDriverState = vi.hoisted(() => ({ kind: null as 'http' | 'fsa' | null }))
+
+vi.mock('../lib/api-client', () => ({
+  fetchStats: (...args: unknown[]) => mockFetchStats(...args),
+}))
+
+vi.mock('../lib/tags', () => ({
+  flushPendingTagIndex: () => mockFlushPendingTagIndex(),
+}))
+
+vi.mock('../lib/storage-driver', () => ({
+  getActiveDriverOrNull: () =>
+    mockDriverState.kind ? { kind: mockDriverState.kind } : null,
+}))
+
 vi.mock('../lib/storage-stats', () => ({
   computeStorageStats: (root: unknown, options?: Options) =>
     mockComputeStorageStats(root, options),
@@ -60,6 +77,10 @@ afterEach(() => {
   cleanup()
   mockComputeStorageStats.mockReset()
   mockComputeStorageStats.mockResolvedValue(sampleReport())
+  mockFetchStats.mockReset()
+  mockFlushPendingTagIndex.mockReset()
+  mockFlushPendingTagIndex.mockResolvedValue(undefined)
+  mockDriverState.kind = null
 })
 
 beforeEach(() => {
@@ -190,5 +211,34 @@ describe('StorageStatsModal', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses fetchStats() in HTTP mode without walking handles', async () => {
+    mockDriverState.kind = 'http'
+    mockFetchStats.mockResolvedValue({
+      totalBytes: 2500,
+      totalFiles: 3,
+      byKind: { image: 1500, video: 1000 },
+      byExt: [
+        { ext: 'jpg', bytes: 1500, files: 2 },
+        { ext: 'mp4', bytes: 1000, files: 1 },
+      ],
+      byTag: [{ tag: 'trip', bytes: 1000, files: 1 }],
+      untaggedBytes: 1500,
+    })
+
+    renderModal()
+    fireEvent.click(screen.getByRole('button', { name: 'Scan folder' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Scan again' })).toBeTruthy()
+    )
+    expect(mockFlushPendingTagIndex).toHaveBeenCalledTimes(1)
+    expect(mockFetchStats).toHaveBeenCalledTimes(1)
+    expect(mockComputeStorageStats).not.toHaveBeenCalled()
+    expect(screen.getByText('.jpg')).toBeTruthy()
+    expect(screen.getByText('.mp4')).toBeTruthy()
+    expect(screen.getByText('trip')).toBeTruthy()
+    expect(screen.getByText(/3 files/)).toBeTruthy()
   })
 })

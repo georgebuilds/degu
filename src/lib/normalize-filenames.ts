@@ -20,6 +20,8 @@ export type NormalizeReport = {
   successfulRenames: { from: string; to: string }[]
   /** Non-null when on-disk tag index could not be flushed after renames; tags reference old keys. */
   tagIndexFlushError: string | null
+  /** True when the run was aborted mid-way after one or more files were already renamed. */
+  aborted?: boolean
 }
 
 const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
@@ -199,8 +201,12 @@ export async function runNormalizeFilenames(
   let renamed = 0
   const totalRun = planned.length
 
+  let aborted = false
   for (let i = 0; i < planned.length; i++) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (signal?.aborted) {
+      aborted = true
+      break
+    }
     const { path, parent, newBase } = planned[i]!
     const newPath = parent === '' ? newBase : `${parent}/${newBase}`
 
@@ -215,6 +221,10 @@ export async function runNormalizeFilenames(
     }
 
     onProgress?.({ phase: 'run', done: i + 1, total: totalRun })
+  }
+
+  if (aborted && successfulRenames.length === 0) {
+    throw new DOMException('Aborted', 'AbortError')
   }
 
   renameTagStorageKeysBatch(successfulRenames)
@@ -233,5 +243,6 @@ export async function runNormalizeFilenames(
     failed,
     successfulRenames,
     tagIndexFlushError,
+    ...(aborted ? { aborted: true } : {}),
   }
 }

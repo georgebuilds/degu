@@ -1,3 +1,4 @@
+import { readFileHandleSize } from './file-metadata'
 import { getTagsCached } from './tags'
 import {
   fileExtension,
@@ -88,8 +89,7 @@ export async function computeStorageStats(
         const fh = entry.handle as FileSystemFileHandle
         let size = 0
         try {
-          const file = await fh.getFile()
-          size = file.size
+          size = await readFileHandleSize(fh)
         } catch {
           continue
         }

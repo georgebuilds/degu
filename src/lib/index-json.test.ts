@@ -158,4 +158,21 @@ describe('parseIndexPayload — timestamps', () => {
     expect(tagCreatedAt).toEqual({})
     expect(lastReviewed).toEqual({})
   })
+
+  it('skips video loops with negative startSec', () => {
+    const raw = {
+      [INDEX_META_KEY]: {
+        videoLoops: {
+          'clip.mp4': [
+            { id: 'neg', startSec: -2, endSec: 5 },
+            { id: 'ok', startSec: 0, endSec: 3 },
+          ],
+        },
+      },
+    }
+    const { videoLoops } = parseIndexPayload(raw)
+    expect(videoLoops).toEqual({
+      'clip.mp4': [{ id: 'ok', startSec: 0, endSec: 3 }],
+    })
+  })
 })

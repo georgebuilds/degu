@@ -250,6 +250,6 @@ describe('FolderThumbnail', () => {
     expect(screen.getByText('photos')).toBeTruthy()
     expect(screen.getByText('a/photos')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /photos/ }))
-    expect(onOpen).toHaveBeenCalledWith('photos', handle)
+    expect(onOpen).toHaveBeenCalledWith('photos', handle, 'a/photos')
   })
 })

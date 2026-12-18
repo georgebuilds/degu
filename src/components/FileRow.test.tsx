@@ -44,7 +44,7 @@ describe('FileRow', () => {
     expect(screen.getByText('Folder')).toBeTruthy()
     expect(screen.getByText('a/vacation')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /vacation/ }))
-    expect(onOpenDir).toHaveBeenCalledWith('vacation', handle)
+    expect(onOpenDir).toHaveBeenCalledWith('vacation', handle, 'a/vacation')
   })
 
   it('renders file name, size, and relative path', () => {

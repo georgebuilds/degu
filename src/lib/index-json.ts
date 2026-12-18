@@ -56,7 +56,7 @@ function normalizeVideoLoopsRecord(raw: unknown): Record<string, VideoLoop[]> {
       const endSec =
         typeof o.endSec === 'number' && Number.isFinite(o.endSec) ? o.endSec : NaN
       if (!id || !Number.isFinite(startSec) || !Number.isFinite(endSec)) continue
-      if (endSec - startSec < MIN_LOOP_DURATION_SEC) continue
+      if (startSec < 0 || endSec - startSec < MIN_LOOP_DURATION_SEC) continue
       loops.push({ id, startSec, endSec })
     }
     if (loops.length > 0) out[path] = loops

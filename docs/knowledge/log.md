@@ -1,5 +1,15 @@
 # Activity Log
 
+## 2026-12-18
+
+- Added `DriverCapabilities` (`people`) and `hasDriverCapability` to `StorageDriver`, hiding People mode (`ModeRail`, `SettingsModal`, `AppShell`, falling back to Triage when `people` was saved) and `FaceOverlay` in `PreviewModal` when running in Drop-on-Drive FSA mode without a Go backend. See [Architecture](architecture.md) and [Media, FFmpeg, and People](media-and-people.md).
+
+## 2026-12-15
+
+- Hardened `/api/file/*` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox` for SVG files, and blocked opening `image/svg+xml` via same-origin `blob:` URLs in "View in a new tab". See [Storage and HTTP API](storage-and-api.md).
+- Added `untaggedBytes` to `GET /api/stats`, wired `StorageStatsModal` to use `/api/stats` in HTTP mode, and reused cached HTTP handle `size`/`lastModified` metadata across scan, tag-filter, path-resolution, and storage-stats helpers to avoid downloading media bodies for metadata reads. See [Storage and HTTP API](storage-and-api.md).
+- Preserved Triage queue order across tag edits, resolved intermediate directory segments when opening nested search-result folders, refreshed tag-count sort on tag edits, registered the `FaceOverlay` assignment popover with the modal Escape stack, flushed tag updates for already-renamed files when filename normalization aborts mid-run, aborted failed metadata scrub writes instead of closing partial files, and rejected negative `startSec` video loops across import, save, and JSON parsing. See [Storage and HTTP API](storage-and-api.md).
+
 ## 2026-12-13
 
 - Kept frontend verification for README edits and scoped Go CI to changes outside the README prose path. See [CI, Dependabot, and Releases](releases.md).

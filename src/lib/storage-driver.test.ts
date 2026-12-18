@@ -3,12 +3,17 @@ import {
   clearActiveDriver,
   getActiveDriver,
   getActiveDriverOrNull,
+  hasDriverCapability,
   setActiveDriver,
+  type DriverCapabilities,
   type StorageDriver,
   type TagPayload,
 } from './storage-driver.ts'
 
-function makeDriver(kind: 'http' | 'fsa' = 'http'): StorageDriver {
+function makeDriver(
+  kind: 'http' | 'fsa' = 'http',
+  capabilities: DriverCapabilities = { people: kind === 'http' }
+): StorageDriver {
   const empty: TagPayload = {
     tags: {},
     videoLoops: {},
@@ -17,6 +22,7 @@ function makeDriver(kind: 'http' | 'fsa' = 'http'): StorageDriver {
   }
   return {
     kind,
+    capabilities,
     rootHandle: { name: 'root' } as unknown as FileSystemDirectoryHandle,
     rootName: 'root',
     loadTags: async () => empty,
@@ -71,5 +77,28 @@ describe('active driver singleton', () => {
       lastReviewed: {},
     })
     await expect(getActiveDriver().saveTags(payload)).resolves.toBeUndefined()
+  })
+})
+
+describe('hasDriverCapability', () => {
+  it('returns false when no driver is active', () => {
+    expect(hasDriverCapability('people')).toBe(false)
+  })
+
+  it('reflects the active driver capabilities', () => {
+    setActiveDriver(makeDriver('http', { people: true }))
+    expect(hasDriverCapability('people')).toBe(true)
+
+    setActiveDriver(makeDriver('fsa', { people: false }))
+    expect(hasDriverCapability('people')).toBe(false)
+
+    setActiveDriver(makeDriver('http', {}))
+    expect(hasDriverCapability('people')).toBe(false)
+  })
+
+  it('supports inspecting an explicit driver argument', () => {
+    expect(hasDriverCapability('people', makeDriver('http', { people: true }))).toBe(true)
+    expect(hasDriverCapability('people', makeDriver('fsa', { people: false }))).toBe(false)
+    expect(hasDriverCapability('people', null)).toBe(false)
   })
 })

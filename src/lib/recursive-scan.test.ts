@@ -135,4 +135,24 @@ describe('scanRecursive', () => {
     const resultFiles = await scanRecursive(root, 'image', stack)
     expect(resultFiles.files.map(f => f.name)).toEqual(['a_image.jpg'])
   })
+
+  it('uses cached size and lastModified on HTTP handles without calling getFile()', async () => {
+    const getFile = vi.fn(async () => {
+      throw new Error('must not download full bytes during search')
+    })
+    const httpLike = {
+      kind: 'file',
+      name: 'sunset.jpg',
+      size: 2048,
+      lastModified: 1700000000000,
+      getFile,
+    } as unknown as FileSystemFileHandle
+    const root = makeDirHandle('root', [httpLike])
+
+    const result = await scanRecursive(root, 'sunset', [root])
+    expect(result.files).toHaveLength(1)
+    expect(result.files[0]!.size).toBe(2048)
+    expect(result.files[0]!.lastModified).toBe(1700000000000)
+    expect(getFile).not.toHaveBeenCalled()
+  })
 })

@@ -92,7 +92,14 @@ vi.mock('../lib/throttle', () => ({
 }))
 
 vi.mock('../lib/resolve-directory-stack', () => ({
-  resolveDirectoryStack: async (root: FileSystemDirectoryHandle) => [root],
+  resolveDirectoryStack: async (root: FileSystemDirectoryHandle, segments: string[]) => {
+    const stack: FileSystemDirectoryHandle[] = [root]
+    for (const seg of segments) {
+      const parent = stack[stack.length - 1]!
+      stack.push(await parent.getDirectoryHandle(seg))
+    }
+    return stack
+  },
 }))
 
 // ---------------------------------------------------------------------------
@@ -129,7 +136,7 @@ vi.mock('./FileRow.tsx', async importOriginal => {
     ...actual,
     FileRow: (props: {
       item: FileListItem | DirListItem
-      onOpenDir: (n: string, h: FileSystemDirectoryHandle) => void
+      onOpenDir: (n: string, h: FileSystemDirectoryHandle, relativePath?: string) => void
       onPreview?: (item: FileListItem, kind: 'image' | 'video') => void
       onFileSelect?: (e: MouseEvent, f: FileListItem) => void
       onFileContextMenu?: (e: MouseEvent, f: FileListItem) => void
@@ -138,7 +145,7 @@ vi.mock('./FileRow.tsx', async importOriginal => {
       return item.kind === 'directory' ? (
         <button
           data-testid="dir-row"
-          onClick={() => props.onOpenDir(item.name, item.handle)}
+          onClick={() => props.onOpenDir(item.name, item.handle, item.relativePath)}
         >
           {`dir:${item.name}`}
         </button>
@@ -168,9 +175,12 @@ vi.mock('./FileThumbnail.tsx', () => ({
   ),
   FolderThumbnail: (props: {
     item: DirListItem
-    onOpen: (n: string, h: FileSystemDirectoryHandle) => void
+    onOpen: (n: string, h: FileSystemDirectoryHandle, relativePath?: string) => void
   }) => (
-    <button data-testid="folder-thumb" onClick={() => props.onOpen(props.item.name, props.item.handle)}>
+    <button
+      data-testid="folder-thumb"
+      onClick={() => props.onOpen(props.item.name, props.item.handle, props.item.relativePath)}
+    >
       {`folder:${props.item.name}`}
     </button>
   ),
@@ -223,9 +233,24 @@ vi.mock('./StorageStatsModal.tsx', () => ({
 }))
 
 vi.mock('./TagsModal.tsx', () => ({
-  TagsModal: (props: { tagStorageKeys: string[]; onClose: () => void }) => (
+  TagsModal: (props: {
+    tagStorageKeys: string[]
+    onClose: () => void
+    onSaved?: (key: string, prev: string[], next: string[]) => void
+  }) => (
     <div role="dialog" aria-label="tags-modal">
       <span>{`tagsmodal:${props.tagStorageKeys.join(',')}`}</span>
+      <button
+        onClick={() => {
+          const key = props.tagStorageKeys[0]!
+          const prev = mockTags.get(key) ?? []
+          const next = [...prev, 'added-tag']
+          mockTags.set(key, next)
+          props.onSaved?.(key, prev, next)
+        }}
+      >
+        save-added-tag
+      </button>
       <button onClick={() => props.onClose()}>close-tags-modal</button>
     </div>
   ),
@@ -254,10 +279,16 @@ import { FileBrowser } from './FileBrowser.tsx'
 // ---------------------------------------------------------------------------
 
 type Entry =
-  | { kind: 'file'; name: string; size?: number; lastModified?: number }
-  | { kind: 'directory'; name: string }
+  | { kind: 'file'; name: string; size?: number; lastModified?: number; mime?: string }
+  | { kind: 'directory'; name: string; entries?: Entry[] }
 
 function makeDirHandle(name: string, entries: Entry[] = []): FileSystemDirectoryHandle {
+  const childDirs = new Map<string, FileSystemDirectoryHandle>()
+  for (const e of entries) {
+    if (e.kind === 'directory') {
+      childDirs.set(e.name, makeDirHandle(e.name, e.entries ?? []))
+    }
+  }
   async function* values(): AsyncIterableIterator<FileSystemHandle> {
     for (const e of entries) {
       if (e.kind === 'file') {
@@ -267,11 +298,11 @@ function makeDirHandle(name: string, entries: Entry[] = []): FileSystemDirectory
           size: e.size ?? 10,
           lastModified: e.lastModified ?? 0,
           async getFile() {
-            return new File([new Uint8Array([1])], e.name, { type: 'image/jpeg' })
+            return new File([new Uint8Array([1])], e.name, { type: e.mime ?? 'image/jpeg' })
           },
         } as unknown as FileSystemHandle
       } else {
-        yield makeDirHandle(e.name) as unknown as FileSystemHandle
+        yield childDirs.get(e.name)! as unknown as FileSystemHandle
       }
     }
   }
@@ -279,6 +310,11 @@ function makeDirHandle(name: string, entries: Entry[] = []): FileSystemDirectory
     kind: 'directory',
     name,
     values,
+    async getDirectoryHandle(childName: string) {
+      const dh = childDirs.get(childName)
+      if (!dh) throw new DOMException(`Not found: ${childName}`, 'NotFoundError')
+      return dh
+    },
   } as unknown as FileSystemDirectoryHandle
 }
 
@@ -549,5 +585,111 @@ describe('FileBrowser', () => {
     // Re-render with images-only filter is internal; drive via sort to confirm both render first.
     expect(screen.getByText('thumb:b.jpg')).toBeTruthy()
     rerender(<FileBrowser rootHandle={root} />)
+  })
+
+  it('refuses to open SVG files in a new tab via same-origin blob URL', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+    const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:svg-test')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const root = makeDirHandle('media', [
+      { kind: 'file', name: 'bad.svg', mime: 'image/svg+xml' },
+    ])
+    await renderBrowser(root)
+    await waitFor(() => expect(screen.getByText('thumb:bad.svg')).toBeTruthy())
+
+    fireEvent.contextMenu(screen.getByText('thumb:bad.svg'))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'View in a new tab' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View in a new tab' }))
+
+    await waitFor(() => expect(warnSpy).toHaveBeenCalled())
+    expect(createObjectURLSpy).not.toHaveBeenCalled()
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it('opening a nested folder from search results resolves intermediate segments for stack and hash', async () => {
+    const beachHandle = makeDirHandle('beach', [{ kind: 'file', name: 'wave.jpg' }])
+    const root = makeDirHandle('media', [
+      {
+        kind: 'directory',
+        name: 'photos',
+        entries: [
+          {
+            kind: 'directory',
+            name: '2024',
+            entries: [
+              {
+                kind: 'directory',
+                name: 'beach',
+                entries: [{ kind: 'file', name: 'wave.jpg' }],
+              },
+            ],
+          },
+        ],
+      },
+    ])
+    mockScan.result = {
+      dirs: [
+        {
+          kind: 'directory',
+          name: 'beach',
+          relativePath: 'photos/2024/beach',
+          handle: beachHandle,
+        },
+      ],
+      files: [],
+      fileTags: {},
+    }
+
+    await renderBrowser(root)
+    fireEvent.input(screen.getByLabelText('search'), { target: { value: 'beach' } })
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 350))
+    })
+    await waitFor(() => expect(screen.getByText('folder:beach')).toBeTruthy())
+
+    fireEvent.click(screen.getByText('folder:beach'))
+
+    await waitFor(() => {
+      const nav = screen.getByRole('navigation', { name: 'Breadcrumb' })
+      expect(nav.textContent).toContain('photos')
+      expect(nav.textContent).toContain('2024')
+      expect(nav.textContent).toContain('beach')
+    })
+    expect(window.location.hash).toBe('#/photos/2024/beach')
+  })
+
+  it('re-sorts immediately when tags are edited in tags-desc sort mode', async () => {
+    mockTags.set('a.jpg', ['one'])
+    mockTags.set('b.jpg', [])
+    const root = makeDirHandle('media', [
+      { kind: 'file', name: 'a.jpg' },
+      { kind: 'file', name: 'b.jpg' },
+    ])
+    await renderBrowser(root)
+    await waitFor(() => expect(screen.getByText('thumb:a.jpg')).toBeTruthy())
+
+    const select = screen.getByRole('combobox', { name: 'Sort files' })
+    fireEvent.change(select, { target: { value: 'tags-desc' } })
+
+    const orderBefore = screen
+      .getAllByTestId('thumb')
+      .map(el => el.getAttribute('data-name'))
+    expect(orderBefore).toEqual(['a.jpg', 'b.jpg'])
+
+    // Add two tags to b.jpg via TagsModal so b.jpg has more tags than a.jpg.
+    fireEvent.contextMenu(screen.getByText('thumb:b.jpg'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit tags…' }))
+    await waitFor(() => expect(screen.getByText('tagsmodal:b.jpg')).toBeTruthy())
+    fireEvent.click(screen.getByText('save-added-tag'))
+    fireEvent.click(screen.getByText('save-added-tag'))
+    fireEvent.click(screen.getByText('close-tags-modal'))
+
+    await waitFor(() => {
+      const orderAfter = screen
+        .getAllByTestId('thumb')
+        .map(el => el.getAttribute('data-name'))
+      expect(orderAfter).toEqual(['b.jpg', 'a.jpg'])
+    })
   })
 })

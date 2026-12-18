@@ -7,6 +7,8 @@ type ModeRailProps = {
   onModeChange: (next: AppMode) => void
   rootFolderName: string
   onOpenSettings: () => void
+  /** Whether People mode is supported by the active storage driver. */
+  showPeople?: boolean
 }
 
 const buttonBase =
@@ -23,6 +25,7 @@ export function ModeRail({
   onModeChange,
   rootFolderName,
   onOpenSettings,
+  showPeople = true,
 }: ModeRailProps) {
   return (
     <aside class="flex w-14 shrink-0 flex-col items-center gap-1.5 border-r border-zinc-800 bg-zinc-900 py-4">
@@ -62,16 +65,18 @@ export function ModeRail({
       >
         <TagsIcon />
       </button>
-      <button
-        type="button"
-        class={railBtnClass(mode === 'people')}
-        title="People  ·  face tags"
-        aria-label="People — face tags"
-        aria-current={mode === 'people' ? 'page' : undefined}
-        onClick={() => onModeChange('people')}
-      >
-        <PeopleIcon />
-      </button>
+      {showPeople ? (
+        <button
+          type="button"
+          class={railBtnClass(mode === 'people')}
+          title="People  ·  face tags"
+          aria-label="People — face tags"
+          aria-current={mode === 'people' ? 'page' : undefined}
+          onClick={() => onModeChange('people')}
+        >
+          <PeopleIcon />
+        </button>
+      ) : null}
       <div class="my-2 h-px w-6 bg-zinc-700" />
       <div class="flex-1" />
       <div

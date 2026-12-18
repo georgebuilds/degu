@@ -11,6 +11,7 @@ import {
   getPeopleVersion,
   subscribePeopleVersion,
 } from '../lib/people'
+import { useModalEscape } from './use-modal-stack.ts'
 
 type FaceOverlayProps = {
   tagStorageKey: string
@@ -40,6 +41,10 @@ export function FaceOverlay({ tagStorageKey, imgRef }: FaceOverlayProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const assignInputRef = useRef<HTMLInputElement>(null)
   const version = usePeopleVersion()
+
+  useModalEscape(assigningId !== null, () => {
+    setAssigningId(null)
+  })
 
   const loadRegions = useCallback(async () => {
     try {

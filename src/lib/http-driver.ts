@@ -16,6 +16,7 @@ import { setMediaBaseURL } from './api-client'
 import { HttpDirectoryHandle } from './http-handles'
 import { parseIndexPayload, type TimestampMap, type VideoLoop } from './index-json'
 import type {
+  DriverCapabilities,
   SaveTagsOptions,
   StorageDriver,
   TagPayload,
@@ -39,6 +40,7 @@ function withTimeout(ms: number): { signal: AbortSignal; cancel: () => void } {
 
 export class HttpDriver implements StorageDriver {
   readonly kind = 'http' as const
+  readonly capabilities: DriverCapabilities = { people: true }
   readonly rootHandle: FileSystemDirectoryHandle
   readonly rootName: string
 

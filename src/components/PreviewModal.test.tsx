@@ -1,7 +1,13 @@
 /** @vitest-environment happy-dom */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FsaDriver } from '../lib/fsa-driver.ts'
+import {
+  clearActiveDriver,
+  setActiveDriver,
+  type StorageDriver,
+} from '../lib/storage-driver.ts'
 
 const mockGetRecentTags = vi.hoisted(() =>
   vi.fn((): string[] => [])
@@ -28,6 +34,19 @@ function mockImageFileHandle(fileName: string): FileSystemFileHandle {
   } as FileSystemFileHandle
 }
 
+const rootHandle = { name: 'photos' } as unknown as FileSystemDirectoryHandle
+
+function makeHttpDriver(): StorageDriver {
+  return {
+    kind: 'http',
+    capabilities: { people: true },
+    rootHandle,
+    rootName: rootHandle.name,
+    loadTags: async () => ({ tags: {}, videoLoops: {}, tagCreatedAt: {}, lastReviewed: {} }),
+    saveTags: async () => {},
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal('URL', {
     ...URL,
@@ -38,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clearActiveDriver()
   vi.unstubAllGlobals()
   mockGetRecentTags.mockReset()
   mockGetRecentTags.mockImplementation(() => [])
@@ -217,5 +237,70 @@ describe('PreviewModal', () => {
 
     fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(onNavigateSibling).toHaveBeenCalledWith(1)
+  })
+
+  it('hides the Faces overlay button on image previews in FSA mode', async () => {
+    setActiveDriver(FsaDriver.forTesting(rootHandle))
+    render(
+      <PreviewModal
+        fileHandle={mockImageFileHandle('vacation.jpg')}
+        kind="image"
+        tagStorageKey="vacation.jpg"
+        tags={[]}
+        onApplyFrequentTag={vi.fn()}
+        onClose={vi.fn()}
+        fileSizeBytes={2048}
+        fileName="vacation.jpg"
+        saveDirectoryHandle={null}
+      />
+    )
+
+    await waitFor(() => {
+      expect(document.querySelector('img')).toBeTruthy()
+    })
+    expect(screen.queryByRole('button', { name: /^Faces/i })).toBeNull()
+  })
+
+  it('shows the Faces overlay button on image previews in HTTP mode', async () => {
+    setActiveDriver(makeHttpDriver())
+    render(
+      <PreviewModal
+        fileHandle={mockImageFileHandle('vacation.jpg')}
+        kind="image"
+        tagStorageKey="vacation.jpg"
+        tags={[]}
+        onApplyFrequentTag={vi.fn()}
+        onClose={vi.fn()}
+        fileSizeBytes={2048}
+        fileName="vacation.jpg"
+        saveDirectoryHandle={null}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Faces' })).toBeTruthy()
+    })
+  })
+
+  it('hides the Faces overlay button when no active driver is connected', async () => {
+    clearActiveDriver()
+    render(
+      <PreviewModal
+        fileHandle={mockImageFileHandle('vacation.jpg')}
+        kind="image"
+        tagStorageKey="vacation.jpg"
+        tags={[]}
+        onApplyFrequentTag={vi.fn()}
+        onClose={vi.fn()}
+        fileSizeBytes={2048}
+        fileName="vacation.jpg"
+        saveDirectoryHandle={null}
+      />
+    )
+
+    await waitFor(() => {
+      expect(document.querySelector('img')).toBeTruthy()
+    })
+    expect(screen.queryByRole('button', { name: /^Faces/i })).toBeNull()
   })
 })

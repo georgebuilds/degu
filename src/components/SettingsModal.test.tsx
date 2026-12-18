@@ -1,7 +1,13 @@
 /** @vitest-environment happy-dom */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FsaDriver } from '../lib/fsa-driver.ts'
+import {
+  clearActiveDriver,
+  setActiveDriver,
+  type StorageDriver,
+} from '../lib/storage-driver.ts'
 
 const mocks = vi.hoisted(() => ({
   loadDefaultStartMode: vi.fn((): string => 'triage'),
@@ -19,8 +25,26 @@ vi.mock('../lib/settings', () => ({
 
 import { SettingsModal } from './SettingsModal.tsx'
 
+const rootHandle = { name: 'photos' } as unknown as FileSystemDirectoryHandle
+
+function makeHttpDriver(): StorageDriver {
+  return {
+    kind: 'http',
+    capabilities: { people: true },
+    rootHandle,
+    rootName: rootHandle.name,
+    loadTags: async () => ({ tags: {}, videoLoops: {}, tagCreatedAt: {}, lastReviewed: {} }),
+    saveTags: async () => {},
+  }
+}
+
+beforeEach(() => {
+  setActiveDriver(makeHttpDriver())
+})
+
 afterEach(() => {
   cleanup()
+  clearActiveDriver()
   vi.clearAllMocks()
   mocks.loadDefaultStartMode.mockReturnValue('triage')
   mocks.isIntroDismissed.mockReturnValue(false)
@@ -82,5 +106,20 @@ describe('SettingsModal', () => {
     // Click directly on the backdrop element.
     fireEvent.click(dialog)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides People in FSA mode and treats a saved people default as Triage without overwriting storage', () => {
+    setActiveDriver(FsaDriver.forTesting(rootHandle))
+    mocks.loadDefaultStartMode.mockReturnValue('people')
+    render(<SettingsModal onClose={vi.fn()} />)
+
+    expect(screen.queryByRole('radio', { name: /People/ })).toBeNull()
+    for (const label of ['Triage', 'Library', 'Tags']) {
+      expect(screen.getByRole('radio', { name: new RegExp(label) })).toBeTruthy()
+    }
+    expect(
+      screen.getByRole('radio', { name: /Triage/ }).getAttribute('aria-checked')
+    ).toBe('true')
+    expect(mocks.saveDefaultStartMode).not.toHaveBeenCalled()
   })
 })

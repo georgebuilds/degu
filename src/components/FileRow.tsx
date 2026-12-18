@@ -24,7 +24,11 @@ export type DirListItem = {
 type FileRowProps = {
   item: FileListItem | DirListItem
   previewKind: PreviewKind | null
-  onOpenDir: (name: string, handle: FileSystemDirectoryHandle) => void
+  onOpenDir: (
+    name: string,
+    handle: FileSystemDirectoryHandle,
+    relativePath?: string
+  ) => void
   onPreview: (item: FileListItem, kind: PreviewKind) => void
   /** File rows: tags shown read-only; edit via context menu. */
   tags?: string[]
@@ -59,7 +63,11 @@ export const FileRow = memo(function FileRow({
           <button
             type="button"
             class="text-left font-medium text-sky-400 hover:text-sky-300 hover:underline"
-            onClick={() => onOpenDir(item.name, item.handle)}
+            onClick={() =>
+              item.relativePath
+                ? onOpenDir(item.name, item.handle, item.relativePath)
+                : onOpenDir(item.name, item.handle)
+            }
           >
             📁 {item.name}
           </button>

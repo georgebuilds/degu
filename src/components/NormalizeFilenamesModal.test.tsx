@@ -233,6 +233,31 @@ describe('NormalizeFilenamesModal', () => {
     })
   })
 
+  it('calls onComplete before closing when an aborted run had partial renames', async () => {
+    const onClose = vi.fn()
+    const onComplete = vi.fn()
+    render(
+      <NormalizeFilenamesModal
+        rootHandle={rootHandle}
+        onClose={onClose}
+        onComplete={onComplete}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    const partial = makeReport({
+      renamed: 1,
+      successfulRenames: [{ from: 'old.jpg', to: 'new.jpg' }],
+      aborted: true,
+    })
+    runState.resolve?.(partial)
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+    expect(onComplete).toHaveBeenCalledWith(partial)
+  })
+
   it('Cancel in configure phase calls onClose', () => {
     const onClose = vi.fn()
     render(

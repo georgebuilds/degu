@@ -1,4 +1,5 @@
 import type { FileListItem } from '../components/FileRow.tsx'
+import { readFileHandleMetadata } from './file-metadata'
 
 /**
  * Resolve a path relative to `root` (e.g. `src/app.php`) to a file row.
@@ -17,15 +18,15 @@ export async function resolvePathToFileListItem(
   }
   const name = parts[parts.length - 1]!
   const fh = await dir.getFileHandle(name)
-  const file = await fh.getFile()
+  const { size, lastModified } = await readFileHandleMetadata(fh)
   return {
     kind: 'file',
     name,
     tagStorageKey: relativePath,
     relativePath,
     handle: fh,
-    size: file.size,
-    lastModified: file.lastModified,
+    size,
+    lastModified,
   }
 }
 

@@ -31,11 +31,12 @@ type StatsTagBreakdown struct {
 }
 
 type StatsResponse struct {
-	TotalBytes int64               `json:"totalBytes"`
-	TotalFiles int                 `json:"totalFiles"`
-	ByKind     StatsKindBreakdown  `json:"byKind"`
-	ByExt      []StatsExtension    `json:"byExt"`
-	ByTag      []StatsTagBreakdown `json:"byTag"`
+	TotalBytes    int64               `json:"totalBytes"`
+	TotalFiles    int                 `json:"totalFiles"`
+	ByKind        StatsKindBreakdown  `json:"byKind"`
+	ByExt         []StatsExtension    `json:"byExt"`
+	ByTag         []StatsTagBreakdown `json:"byTag"`
+	UntaggedBytes int64               `json:"untaggedBytes"`
 }
 
 // StatsHandler returns the same breakdowns the SPA used to compute by walking
@@ -124,6 +125,7 @@ func StatsHandler(root string, d *sql.DB) http.Handler {
 
 		// Tag join: build per-tag sums by querying file_tag.
 		byTag := map[string]*StatsTagBreakdown{}
+		taggedPaths := make(map[string]struct{}, len(byPath))
 		if d != nil {
 			rows, err := d.QueryContext(r.Context(), `SELECT rel_path, tag FROM file_tag`)
 			if err != nil {
@@ -143,10 +145,15 @@ func StatsHandler(root string, d *sql.DB) http.Handler {
 				if !ok {
 					continue
 				}
-				b, exists := byTag[tag]
+				trimmedTag := strings.TrimSpace(tag)
+				if trimmedTag == "" {
+					continue
+				}
+				taggedPaths[path] = struct{}{}
+				b, exists := byTag[trimmedTag]
 				if !exists {
-					b = &StatsTagBreakdown{Tag: tag}
-					byTag[tag] = b
+					b = &StatsTagBreakdown{Tag: trimmedTag}
+					byTag[trimmedTag] = b
 				}
 				b.Bytes += ff.size
 				b.Files++
@@ -160,12 +167,20 @@ func StatsHandler(root string, d *sql.DB) http.Handler {
 			rows.Close()
 		}
 
+		var untaggedBytes int64
+		for path, ff := range byPath {
+			if _, ok := taggedPaths[path]; !ok {
+				untaggedBytes += ff.size
+			}
+		}
+
 		out := StatsResponse{
-			TotalBytes: totalBytes,
-			TotalFiles: totalFiles,
-			ByKind:     byKind,
-			ByExt:      make([]StatsExtension, 0, len(byExt)),
-			ByTag:      make([]StatsTagBreakdown, 0, len(byTag)),
+			TotalBytes:    totalBytes,
+			TotalFiles:    totalFiles,
+			ByKind:        byKind,
+			ByExt:         make([]StatsExtension, 0, len(byExt)),
+			ByTag:         make([]StatsTagBreakdown, 0, len(byTag)),
+			UntaggedBytes: untaggedBytes,
 		}
 		for _, e := range byExt {
 			out.ByExt = append(out.ByExt, *e)

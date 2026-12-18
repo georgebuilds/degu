@@ -141,6 +141,7 @@ src/
     legacy-index-api.ts # Client for /api/legacy-index/*: status probe + SSE-streamed import
     throttle.ts         # throttleVoid / throttle / mapWithConcurrency
     format-bytes.ts     # Human-readable byte size
+    file-metadata.ts    # Read cached size/mtime from HTTP handles before falling back to getFile()
     format-media-time.ts # Seconds → m:ss / h:mm:ss
     storage-stats.ts    # One walk → totalBytes, byKind, byExtension, byTag, untaggedBytes
     normalize-filenames.ts # Plan + execute bulk substring removal in basenames; rewrites tag keys; flushes index
@@ -200,13 +201,13 @@ After a successful Library deletion, the client clears the deleted path's tags, 
 
 ### App modes
 
-`AppShell` exposes four modes via `ModeRail` (mode strings validated by `isAppMode` in `settings.ts`):
+`AppShell` exposes up to four modes via `ModeRail` (mode strings validated by `isAppMode` in `settings.ts`):
 - **Triage** (default) — card-by-card tagging of stale/untagged files (`TriageScreen`). The primary verb.
 - **Library** — full file browser with list/thumb views, search, tag filter, viewer pane, and modals (`FileBrowser`).
 - **Tags** — tag vocabulary manager: all tags with counts, creation dates, and stale-file indicators (`TagsScreen`).
-- **People** — person manager: create/rename/delete people and browse the face regions tagged to each (`PeopleScreen`). Face regions are drawn and assigned to people via `FaceOverlay` over an image preview.
+- **People** (HTTP/server mode only, gated on `DriverCapabilities.people`) — person manager: create/rename/delete people and browse the face regions tagged to each (`PeopleScreen`). Face regions are drawn and assigned to people via `FaceOverlay` over an image preview.
 
-The default start mode is configurable in `SettingsModal` and persisted by `settings.ts`; `loadDefaultStartMode` falls back to `triage`.
+The default start mode is configurable in `SettingsModal` and persisted by `settings.ts`; `loadDefaultStartMode` falls back to `triage`. In Drop-on-Drive FSA mode (`capabilities.people: false`), `ModeRail`, `SettingsModal`, and `PreviewModal` hide People and `FaceOverlay`, and a saved `people` default start mode falls back to `triage` without overwriting `localStorage`.
 
 ### Video loops and trim
 
@@ -259,6 +260,7 @@ When the Go server detects an importable legacy `index.json` at the connected ro
   [`hash-location`](src/lib/hash-location.test.ts),
   [`throttle`](src/lib/throttle.test.ts),
   [`format-bytes`](src/lib/format-bytes.test.ts),
+  [`file-metadata`](src/lib/file-metadata.test.ts),
   [`format-media-time`](src/lib/format-media-time.test.ts),
   [`storage-stats`](src/lib/storage-stats.test.ts),
   [`tag-filter-paths`](src/lib/tag-filter-paths.test.ts),

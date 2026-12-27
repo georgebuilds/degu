@@ -10,7 +10,7 @@ generated:
 
 # Architecture
 
-`degu` is a local-first media browser composed of a Preact 10 + TypeScript + Tailwind CSS v4 single-file SPA and a Go 1.26 backend (`net/http` + pure-Go SQLite via `modernc.org/sqlite`).
+`degu` is a local-first media browser composed of a Preact 11 + TypeScript + Tailwind CSS v4 single-file SPA and a Go 1.26 backend (`net/http` + pure-Go SQLite via `modernc.org/sqlite`).
 
 ## Runtime Modes
 

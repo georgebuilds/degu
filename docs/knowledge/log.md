@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-27
+
+- Moved to Preact 11 and added Chromium keyboard coverage for focus restoration, hidden controls and the Settings feedback form. See [Architecture](architecture.md).
+
 ## 2026-12-18
 
 - Added `DriverCapabilities` (`people`) and `hasDriverCapability` to `StorageDriver`, hiding People mode (`ModeRail`, `SettingsModal`, `AppShell`, falling back to Triage when `people` was saved) and `FaceOverlay` in `PreviewModal` when running in Drop-on-Drive FSA mode without a Go backend. See [Architecture](architecture.md) and [Media, FFmpeg, and People](media-and-people.md).

@@ -29,7 +29,7 @@ Server mode offers a one-shot verified migration from legacy `index.json` into `
 
 | Layer | Choice |
 |--------|--------|
-| UI | **Preact** 10 (`preact/hooks`, `preact/compat` for `memo`) |
+| UI | **Preact** 11 (`preact/hooks`, `preact/compat` for `memo`) |
 | Build | **Vite** 8, **TypeScript** |
 | Styling | **Tailwind CSS** v4 (`@tailwindcss/vite`), utility classes in JSX (`class=`) |
 | Output | **Single-file** bundle (`vite-plugin-singlefile`) — inlined JS/CSS in `dist/index.html`; embedded alongside local single-threaded `@ffmpeg/core` assets in the Go binary via `scripts/build-embed.mjs` and `internal/server/embed.go` |
@@ -251,7 +251,7 @@ When the Go server detects an importable legacy `index.json` at the connected ro
 ## Testing
 
 - **`npm test`** (Vitest, `src/**/*.test.ts` + `src/**/*.test.tsx`). Default environment is `node`; tests that render components opt into `happy-dom` via `/** @vitest-environment happy-dom */` at the top of the file.
-- **`npm run build`** must still pass after changes; there is no automated browser/e2e suite.
+- **`npm run build`** must still pass after changes. CI checks real keyboard focus and bug-report behavior in Chromium with `scripts/test-settings-browser.mjs`.
 - **Covered** (pure helpers + component tests):
   [`index-json`](src/lib/index-json.test.ts),
   [`tag-key`](src/lib/tag-key.test.ts),

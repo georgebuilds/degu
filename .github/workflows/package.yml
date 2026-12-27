@@ -70,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEGU_TEST_APPARMOR: true
         run: |
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool openbox scrot
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox scrot
           mkdir -p "$RUNNER_TEMP/desktop-evidence" "$RUNNER_TEMP/degu-v0.3.8"
           prior=degu-cli-v0.3.8-linux-amd64
           gh release download v0.3.8 --dir "$RUNNER_TEMP/degu-v0.3.8" \

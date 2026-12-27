@@ -5,8 +5,10 @@ release="$(realpath "${1:?expected package dir}")"
 tag="v${2:?expected version}"
 scratch="$(mktemp -d)"
 pids=()
+apparmor_profile=
 cleanup() {
   if (("${#pids[@]}" > 0)); then kill "${pids[@]}" 2>/dev/null || true; fi
+  if [[ -n "$apparmor_profile" ]]; then sudo apparmor_parser -R "$apparmor_profile" || true; fi
   for log in "$scratch"/*.log; do [[ ! -f "$log" ]] || tail -30 "$log"; done
   rm -rf "$scratch"
 }
@@ -23,6 +25,16 @@ ln -s "$root" "$scratch/alias"
 tar -xzf "$release/degu-$tag-linux-amd64.tar.gz" -C "$scratch/bin"
 gui="$scratch/bin/degu"
 cli="$release/degu-cli-$tag-linux-amd64"
+
+# Ubuntu's hosted runner restricts user namespaces. Allow this disposable app
+# to launch its WebKit sandbox through the same AppArmor profile Wails documents.
+if [[ "${DEGU_TEST_APPARMOR:-}" == true && -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] &&
+   [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" == 1 ]]; then
+  apparmor_profile="$scratch/degu-ci.apparmor"
+  printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+    "profile degu-ci \"$gui\" flags=(unconfined) {" '  userns,' '}' > "$apparmor_profile"
+  sudo apparmor_parser -r "$apparmor_profile"
+fi
 
 wait_for_url() {
   local file="$1" url=''
@@ -76,7 +88,10 @@ for _ in {1..60}; do
   [[ "$(xdotool getactivewindow)" != "$first" ]] || break
   sleep 0.1
 done
-test "$(xdotool getactivewindow)" = "$first"
+if [[ "$(xdotool getactivewindow)" != "$first" ]]; then
+  echo 'Relaunching the same root did not activate the first window.' >&2
+  exit 1
+fi
 curl -fsS "${url}api/healthz" | jq -e '.ok == true'
 if [[ -n "${DEGU_SCREENSHOT:-}" ]]; then scrot --focused "$DEGU_SCREENSHOT"; fi
 xdotool key Alt+F4
@@ -84,6 +99,10 @@ for _ in {1..60}; do
   kill -0 "$first_pid" 2>/dev/null || break
   sleep 0.1
 done
+if kill -0 "$first_pid" 2>/dev/null; then
+  echo 'The first desktop app did not close.' >&2
+  exit 1
+fi
 wait "$first_pid"
 kill -0 "$second_pid"
 curl -fsS "${url}api/healthz" | jq -e '.ok == true'

@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+- Published Degu [v0.3.9](https://github.com/georgebuilds/degu/releases/tag/v0.3.9) with Wails 3, FFmpeg WASM 0.13, and Preact 11. The project website points to the verified desktop archives and SHA-256 sidecars.
+
 - Moved to Preact 11 and added Chromium keyboard coverage for focus restoration, hidden controls and the Settings feedback form. See [Architecture](architecture.md).
 - Updated FFmpeg WASM to 0.13.0, bundled the module worker into the SPA, and added Chromium and WebKitGTK smoke tests for offline playback, trim, metadata scrub, and recovery from a failed core load. Linux WebViews stream media from the token-scoped loopback listener. See [Media, FFmpeg, and People](media-and-people.md) and [Storage and HTTP API](storage-and-api.md).
 - Replaced Wails 2 with Wails 3 and shared native packaging between CI and releases while preserving the CLI download names and macOS 12 release target. See [Architecture](architecture.md) and [CI, Dependabot, and Releases](releases.md).

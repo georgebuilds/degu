@@ -111,10 +111,10 @@ func TestSingleInstanceIDKeyedByCanonicalRoot(t *testing.T) {
 	idA := singleInstanceID(dirA)
 	idB := singleInstanceID(dirB)
 
-	if !strings.HasPrefix(idA, "com.georgebuilds.degu.") {
+	if !strings.HasPrefix(idA, "com.georgebuilds.degu.root") {
 		t.Fatalf("unexpected prefix: %q", idA)
 	}
-	if len(strings.TrimPrefix(idA, "com.georgebuilds.degu.")) != 12 {
+	if len(strings.TrimPrefix(idA, "com.georgebuilds.degu.root")) != 12 {
 		t.Errorf("expected 12-char hex suffix, got %q", idA)
 	}
 	if idA == idB {

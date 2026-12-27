@@ -13,6 +13,9 @@ vi.mock('../lib/api-client', () => ({
   applyUpdate: () => mockApi.applyUpdate(),
 }))
 
+const native = vi.hoisted(() => ({ OpenURL: vi.fn(async () => {}) }))
+vi.mock('@wailsio/runtime', () => ({ Browser: native }))
+
 vi.mock('../lib/tag-color', () => ({
   tagColor: () => '#888',
 }))
@@ -53,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
 describe('Sidebar', () => {
@@ -228,26 +232,19 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
 
-  it('routes external Download links through Wails BrowserOpenURL in desktop mode', async () => {
-    const BrowserOpenURL = vi.fn()
-    ;(window as Window & { runtime?: unknown }).runtime = { BrowserOpenURL }
-    try {
-      mockApi.checkForUpdate.mockResolvedValue({
-        current: '0.3.6',
-        latest: '0.3.7',
-        updateAvailable: true,
-        canSelfUpdate: false,
-        assetUrl: 'https://github.com/georgebuilds/degu/releases/download/v0.3.7/degu-v0.3.7-darwin-arm64.zip',
-      })
-      render(<Sidebar {...baseProps()} />)
-      fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
-      const link = await screen.findByRole('link', { name: 'Download' })
-      fireEvent.click(link)
-      expect(BrowserOpenURL).toHaveBeenCalledWith(
-        'https://github.com/georgebuilds/degu/releases/download/v0.3.7/degu-v0.3.7-darwin-arm64.zip'
-      )
-    } finally {
-      delete (window as Window & { runtime?: unknown }).runtime
-    }
+  it('routes external Download links through Wails Browser.OpenURL in desktop mode', async () => {
+    vi.stubGlobal('_wails', { environment: { OS: 'linux' } })
+    const url = 'https://github.com/georgebuilds/degu/releases/download/v0.3.7/degu-v0.3.7-darwin-arm64.zip'
+    mockApi.checkForUpdate.mockResolvedValue({
+      current: '0.3.6',
+      latest: '0.3.7',
+      updateAvailable: true,
+      canSelfUpdate: false,
+      assetUrl: url,
+    })
+    render(<Sidebar {...baseProps()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Download' }))
+    await waitFor(() => expect(native.OpenURL).toHaveBeenCalledWith(url))
   })
 })

@@ -34,6 +34,10 @@ bin/
 internal/server/static/index.html
 internal/server/static/ffmpeg/
 
+# Native package outputs
+release/
+*_windows_*.syso
+
 # Wails build outputs and auto-generated JS bindings
 build/bin/
 frontend/

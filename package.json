@@ -18,6 +18,7 @@
     "@ffmpeg/core": "0.13.0",
     "@ffmpeg/ffmpeg": "0.13.0",
     "@ffmpeg/util": "0.13.0",
+    "@wailsio/runtime": "3.2.0",
     "preact": "^10.29.0"
   },
   "devDependencies": {

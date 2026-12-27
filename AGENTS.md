@@ -37,7 +37,7 @@ Server mode offers a one-shot verified migration from legacy `index.json` into `
 | Tests | **Vitest** 4 (default `node`; component tests opt into `happy-dom` via `@vitest-environment` directive) + **`@testing-library/preact`** |
 | Go server | **Go 1.26**, stdlib `net/http` |
 | Database | **SQLite** via `modernc.org/sqlite` (pure Go, no CGO) |
-| Desktop app | **Wails v2** (`v2.17.1`, native webview wrapper with per-root `SingleInstanceLock`) |
+| Desktop app | **Wails 3.2.0** (native WebView wrapper with a per-root singleton) |
 
 Root README edits still run frontend CI because Tailwind scans Markdown. CI verifies README links alongside AGENTS.md and the knowledge bundle. The project website is published from `landing/`. See [CI, Dependabot, and Releases](docs/knowledge/releases.md) for download and checksum maintenance.
 
@@ -50,8 +50,10 @@ npm run build        # tsc -b && vite build — must pass before finishing
 npm run preview      # serve production SPA bundle locally
 npm test             # Vitest run (CI mode)
 npm run test:watch   # Vitest watch
-go test -race ./...  # Go backend + desktop helper tests
+go test -race -tags gtk3 ./... # Go backend and desktop tests on Linux with GTK 3 / WebKitGTK 4.1
 knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
+make app            # stage assets and build the desktop app (wails3 for macOS/Windows resources)
+make cli            # stage assets and build the headless CLI
 make tree-bootstrap  # Worktree setup: shared Go caches + node_modules (idempotent; also `npm run tree:bootstrap`)
 make tree-teardown   # Worktree cleanup: remove local artifacts, keep shared caches (also `npm run tree:teardown`)
 ```

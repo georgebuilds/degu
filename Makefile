@@ -4,35 +4,30 @@ VERSION ?= dev
 BIN     := bin/degu
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-UNAME_S := $(shell uname -s 2>/dev/null || echo Unknown)
-WAILS_TAGS :=
-WAILS_PLATFORM :=
-ifeq ($(UNAME_S),Darwin)
-  WAILS_PLATFORM := -platform darwin/arm64
-else ifeq ($(UNAME_S),Linux)
-  WAILS_TAGS := $(shell pkg-config --exists webkit2gtk-4.1 2>/dev/null && echo "-tags webkit2_41")
-endif
-
-# Default = the desktop app (Wails). `make cli` builds the headless CLI.
+# Default builds the desktop app. `make cli` builds the headless CLI.
 build: app
 
-app: ## Wails-wrapped desktop app in build/bin/
-	@wails build $(WAILS_PLATFORM) $(WAILS_TAGS) -ldflags "$(LDFLAGS)"
-	@echo "==> build/bin/ ($(VERSION))"
+app: ## Native desktop app in build/bin/
+	@npm run build:embed
+	@bash scripts/build-desktop.sh "$(VERSION)"
 
-cli: ## headless CLI binary at bin/degu (no Wails)
+cli: ## Headless CLI binary at bin/degu
 	@npm run build:embed
 	@mkdir -p bin
 	@go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/degu
 	@echo "==> $(BIN) ($(VERSION))"
 
-dev: ## Wails dev server with HMR
-	@wails dev $(WAILS_TAGS)
+dev: app ## Rebuild and open the desktop app against this directory
+	@case "$$(go env GOOS)" in \
+	  darwin) build/bin/degu.app/Contents/MacOS/degu "$(CURDIR)" ;; \
+	  windows) build/bin/degu.exe "$(CURDIR)" ;; \
+	  *) build/bin/degu "$(CURDIR)" ;; \
+	esac
 
 test: test-js test-go
 
 test-go:
-	@go test ./...
+	@go test $$(if [ "$$(go env GOOS)" = linux ]; then echo "-tags gtk3"; fi) ./...
 
 test-js:
 	@npm test

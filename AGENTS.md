@@ -33,7 +33,7 @@ Server mode offers a one-shot verified migration from legacy `index.json` into `
 | Build | **Vite** 8, **TypeScript** |
 | Styling | **Tailwind CSS** v4 (`@tailwindcss/vite`), utility classes in JSX (`class=`) |
 | Output | **Single-file** bundle (`vite-plugin-singlefile`) — inlined JS/CSS in `dist/index.html`; embedded alongside local single-threaded `@ffmpeg/core` assets in the Go binary via `scripts/build-embed.mjs` and `internal/server/embed.go` |
-| Video trim & scrub | **`@ffmpeg/ffmpeg`** + **`@ffmpeg/core`** (single-threaded, no `SharedArrayBuffer` required; served locally offline from `/ffmpeg/*` in desktop/server/dev mode; SHA-256-verified CDN fallback in standalone FSA mode, version + hashes pinned in `video-trim-scope.ts`) + **`@ffmpeg/util`** |
+| Video trim & scrub | **`@ffmpeg/ffmpeg`**, **`@ffmpeg/core`**, and **`@ffmpeg/util`** 0.13.0. The worker is bundled into `dist/index.html`. The single-threaded core is served locally from `/ffmpeg/*` in desktop/server/dev mode, with a SHA-256-verified CDN fallback for standalone FSA mode. |
 | Tests | **Vitest** 4 (default `node`; component tests opt into `happy-dom` via `@vitest-environment` directive) + **`@testing-library/preact`** |
 | Go server | **Go 1.26**, stdlib `net/http` |
 | Database | **SQLite** via `modernc.org/sqlite` (pure Go, no CGO) |
@@ -215,6 +215,7 @@ The default start mode is configurable in `SettingsModal` and persisted by `sett
 
 - Users save multiple **loops** per video (start/end times) from `PreviewModal`; `useVideoABLoop` constrains playback. Same hook powers loops pinned to `ViewerPane`.
 - **Trim export** (`-c copy` via `ffmpeg.wasm`, served locally offline from `/ffmpeg/*` in desktop/server mode, or via SHA-256-verified fallback in standalone FSA mode) writes a sibling file when possible, else falls back to `showSaveFilePicker`. Stream-copy snaps cuts to keyframes; size limit is `MAX_TRIM_INPUT_BYTES` (~512 MiB).
+- Linux and Windows desktop previews read media ranges through a read-only, token-scoped loopback listener. The embedded handler still serves the rest of the API and the WASM assets.
 
 ### Storage stats and filename normalization
 
@@ -253,7 +254,7 @@ When the Go server detects an importable legacy `index.json` at the connected ro
 ## Testing
 
 - **`npm test`** (Vitest, `src/**/*.test.ts` + `src/**/*.test.tsx`). Default environment is `node`; tests that render components opt into `happy-dom` via `/** @vitest-environment happy-dom */` at the top of the file.
-- **`npm run build`** must still pass after changes; there is no automated browser/e2e suite.
+- **`npm run build`** must pass after changes. Run `npx playwright install chromium`, `make cli`, and `node --test scripts/test-media-browser.mjs` to exercise the embedded app in Chromium.
 - **Covered** (pure helpers + component tests):
   [`index-json`](src/lib/index-json.test.ts),
   [`tag-key`](src/lib/tag-key.test.ts),

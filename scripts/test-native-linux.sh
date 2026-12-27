@@ -49,6 +49,27 @@ wait_for_url() {
   return 1
 }
 
+wait_for_window() {
+  local pid="$1" deadline=$((SECONDS + 30)) clients window properties
+  while (( SECONDS < deadline )); do
+    clients="$(xprop -root _NET_CLIENT_LIST 2>/dev/null || true)"
+    # Openbox lists managed clients here. Searching the entire X tree can hit
+    # a transient WebKit window that disappears during an X11 attribute read.
+    for window in ${clients#*#}; do
+      window="${window%,}"
+      [[ "$window" =~ ^0x[0-9a-fA-F]+$ ]] || continue
+      properties="$(xprop -id "$window" -notype _NET_WM_PID _NET_WM_NAME 2>/dev/null)" || continue
+      if [[ "$properties" == $'_NET_WM_PID = '"$pid"$'\n_NET_WM_NAME = "degu"' ]]; then
+        printf '%s\n' "$((window))"
+        return
+      fi
+    done
+    sleep 0.1
+  done
+  printf 'No managed Degu window for process %s.\n' "$pid" >&2
+  return 1
+}
+
 if [[ -n "${DEGU_PRIOR_CLI:-}" ]]; then
   "$DEGU_PRIOR_CLI" -no-browser -port 19788 "$root" > "$scratch/prior.log" 2>&1 &
   prior_pid="$!"
@@ -73,16 +94,16 @@ fi
 "$gui" "$root" > "$scratch/desktop.log" 2>&1 &
 first_pid="$!"
 pids+=("$first_pid")
-first="$(timeout 30 xdotool search --sync --onlyvisible --all --limit 1 --pid "$first_pid" --name '^degu$')"
+first="$(wait_for_window "$first_pid")"
 "$gui" "$other" > "$scratch/second.log" 2>&1 &
 second_pid="$!"
 pids+=("$second_pid")
-second="$(timeout 30 xdotool search --sync --onlyvisible --all --limit 1 --pid "$second_pid" --name '^degu$')"
+second="$(wait_for_window "$second_pid")"
 test "$first" != "$second"
 test -s "$root/degu.db"
 test -s "$other/degu.db"
-xdotool windowactivate --sync "$second"
-xdotool windowminimize "$first"
+timeout 10 xdotool windowactivate --sync "$second"
+timeout 10 xdotool windowminimize --sync "$first"
 timeout 10 "$gui" "$scratch/alias" > "$scratch/relaunch.log" 2>&1
 for _ in {1..60}; do
   [[ "$(xdotool getactivewindow)" != "$first" ]] || break

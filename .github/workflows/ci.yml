@@ -115,7 +115,15 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: make cli
+      - run: node --test scripts/test-media-browser.mjs
+      - name: Detect Wails 3 for native media writes
+        id: native
+        run: |
+          if go list -m github.com/wailsapp/wails/v3 >/dev/null 2>&1; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Build the Linux WebView test app
+        if: steps.native.outputs.enabled == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth gstreamer1.0-plugins-good
@@ -124,13 +132,12 @@ jobs:
             const page = "internal/server/static/index.html"
             const script = readFileSync("scripts/test-media-native-page.js", "utf8")
             writeFileSync(page, readFileSync(page, "utf8").replace("</body>", `<script type="module">${script}</script></body>`))'
-          tags=production,webkit2_41
-          if go list -m github.com/wailsapp/wails/v3 >/dev/null 2>&1; then tags=production,gtk3; fi
-          go build -tags "$tags" -o "$RUNNER_TEMP/degu-media-desktop" .
-      - name: Exercise the packaged browser and Linux WebView
+          go build -tags production,gtk3 -o "$RUNNER_TEMP/degu-media-desktop" .
+      - name: Exercise the sandboxed Linux WebView
+        if: steps.native.outputs.enabled == 'true'
         run: |
-          DEGU_TEST_DESKTOP="$RUNNER_TEMP/degu-media-desktop" \
-            xvfb-run -a dbus-run-session -- node --test scripts/test-media-browser.mjs
+          export DEGU_TEST_DESKTOP="$RUNNER_TEMP/degu-media-desktop"
+          bash scripts/test-media-native-linux.sh
 
   backend-windows:
     needs: knowledge

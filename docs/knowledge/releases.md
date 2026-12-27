@@ -15,7 +15,7 @@ generated:
 CI checks every pull request and push to `main` with `contents: read`.
 
 1. **frontend:** `npm ci`, `npx tsc -b`, `npm test -- --run --coverage` (uploaded to Codecov), and `npm run build` (enforcing the single-file `dist/index.html` contract via `stripOrphanWorkers`).
-2. **backend:** `go vet ./...`, `go build ./...`, and `go test -race -coverprofile=coverage.out -covermode=atomic ./...` on `ubuntu-latest` (uploaded to Codecov).
+2. **backend:** Runs Go vet, build and race tests with the `gtk3` tag on Ubuntu 24.04. Coverage is uploaded to Codecov.
 3. **backend-windows:** `go vet ./...`, `go build ./...`, and `go test ./...` on `windows-latest` to catch Windows path, SQLite URI, and filesystem regressions.
 4. **knowledge:** Verifies the pinned knp v0.2.1 release checksum and validates the knowledge bundle plus repository-relative links in AGENTS.md and README.md.
 
@@ -32,12 +32,12 @@ CI skips the Go steps only for a nonempty UTF-8 edit to the existing regular roo
 Triggered via `workflow_dispatch` with semver inputs (`major`, `minor`, `patch`), per-platform build toggles (`build_mac`, `build_linux`, `build_windows`), and signing toggles (`sign_mac` default `true`, `sign_windows` default `false`).
 
 - **Least-Privilege Permissions:** Top-level `permissions: contents: read`; `contents: write` is scoped strictly to the final `release` job that creates the GitHub Release and uploads artifacts.
-- **Wails CLI Alignment:** All platform build jobs pin `github.com/wailsapp/wails/v2/cmd/wails@v2.17.1` to match `go.mod` (`v2.17.1`).
-- **macOS (`macos-15`, Apple Silicon):** Builds `degu.app` and `degu-cli-*-darwin-arm64` with embedded SPA + `/ffmpeg/*` assets. When `sign_mac` is `true` and Apple secrets are set, it attempts Developer ID inside-out signing, parallel `notarytool` notarization, and stapling. If `sign_mac` is `false`, secrets are missing, or cert import / signing / notarization fails, the job cleanly falls back to ad-hoc signing (`codesign --force --deep --sign -`), archives via `ditto --sequesterRsrc`, publishes `.sha256` sidecars, and exposes `mac_signed=true|false` so release notes either confirm Apple notarization or provide `xattr -cr` instructions.
-- **Linux (`ubuntu-24.04`):** Installs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`, builds the Wails GUI with `-tags webkit2_41` (`linux/amd64`), and builds pure-Go (`CGO_ENABLED=0`) headless CLI binaries for both `linux/amd64` and `linux/arm64` with `.sha256` sidecars.
-- **Windows (`windows-2022`):** Builds `degu.exe` and `degu-cli-*-windows-amd64.exe` and publishes `.zip` and `.sha256` artifacts. Authenticode signing via `azure/artifact-signing-action` pinned to commit SHA `c7ab2a863ab5f9a846ddb8265964877ef296ee82` (`v2.0.0`) plus `Get-AuthenticodeSignature` verification is opt-in via `sign_windows: true` (default `false`); `windows_signed=true|false` drives accurate release notes.
-- **Asset Collection & Release Guard:** The `release` job downloads all platform artifacts with `merge-multiple: true`, collects every file under `artifacts/` via `find`, verifies non-zero assets and per-platform presence for every succeeded build job before calling `gh release create`, and attaches all assets directly so an empty release cannot be published.
-- **CLI Self-Update (`internal/api/selfupdate.go`):** Headless CLI binaries (`darwin/arm64`, `linux/amd64`, `linux/arm64`, `windows/amd64`) check `/api/check-update` (resolving CLI binary download links rather than GUI archives) and apply verified updates via `/api/apply-update` by verifying the downloaded binary against its `.sha256` sidecar before atomic replacement.
+- **Shared package jobs.** Pull-request CI and manual releases run `scripts/build-desktop.sh` and `scripts/package-release.sh` on native Linux x64, macOS arm64 and Windows x64 runners. CI checks the archives, checksums and the extracted CLI, then assembles release notes from the actual artifacts without publishing.
+- **Wails and Go.** The Wails module, JavaScript runtime and native resource generator use 3.2.0. Release builds use Go 1.26.12, with macOS 12 as the supported floor. CI trials Go 1.27.5 separately, targeting macOS 13 for that trial.
+- **macOS.** Builds `degu.app` and the Apple Silicon CLI. The packager verifies the app's plist, Mach-O deployment target and ad-hoc signature. Use Finder to move the extracted app to a media folder and `xattr -cr` if quarantine blocks startup.
+- **Linux.** Builds the x64 desktop with `-tags production,gtk3` and verifies GTK 3 and WebKitGTK 4.1 linkage. On hosts with restricted unprivileged user namespaces, WebKitGTK needs an AppArmor profile that allows the installed desktop executable to start its sandbox. Pure-Go CLI binaries ship for Linux x64 and arm64. [Wails WebKitGTK guidance](https://github.com/wailsapp/wails/issues/6172).
+- **Windows.** Builds the x64 Windows-subsystem GUI with icon and version resources and a separate console CLI. Archives and CLI downloads are unsigned and include SHA-256 sidecars.
+- **Release staging.** Preserves the archive names, archive members and standalone CLI asset names expected by shipped clients. Every selected platform must pass and staging verifies the complete set and its checksums before publishing.
 
 ## Related
 

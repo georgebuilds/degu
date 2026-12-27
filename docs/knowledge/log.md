@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-27
+
+- Replaced Wails 2 with Wails 3 and shared native packaging between CI and releases while preserving the CLI download names and macOS 12 release target. See [Architecture](architecture.md) and [CI, Dependabot, and Releases](releases.md).
+
 ## 2026-12-18
 
 - Added `DriverCapabilities` (`people`) and `hasDriverCapability` to `StorageDriver`, hiding People mode (`ModeRail`, `SettingsModal`, `AppShell`, falling back to Triage when `people` was saved) and `FaceOverlay` in `PreviewModal` when running in Drop-on-Drive FSA mode without a Go backend. See [Architecture](architecture.md) and [Media, FFmpeg, and People](media-and-people.md).

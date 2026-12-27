@@ -150,6 +150,9 @@ func listen(host string, startPort int) (net.Listener, string, error) {
 		addr := net.JoinHostPort(host, strconv.Itoa(port))
 		l, err := net.Listen("tcp", addr)
 		if err == nil {
+			if port == 0 {
+				addr = l.Addr().String()
+			}
 			return l, addr, nil
 		}
 	}

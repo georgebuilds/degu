@@ -19,20 +19,17 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/linux"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/georgebuilds/degu/internal/db"
 	"github.com/georgebuilds/degu/internal/server"
@@ -61,103 +58,135 @@ func main() {
 		fatalStartup(err.Error())
 	}
 
-	ctx := context.Background()
-	store, err := db.Open(ctx, root)
+	var desktop *application.App
+	var appWindow atomic.Pointer[application.WebviewWindow]
+	var handler http.Handler
+	var closing atomic.Bool
+	var closeReady atomic.Bool
+	flushed := make(chan struct{}, 1)
+	beginClose := func() {
+		if !closing.CompareAndSwap(false, true) {
+			return
+		}
+		desktop.Event.Emit("degu:before-close")
+		go func() {
+			timer := time.NewTimer(closeFlushTimeout)
+			defer timer.Stop()
+			select {
+			case <-flushed:
+			case <-timer.C:
+			}
+			closeReady.Store(true)
+			desktop.Quit()
+		}()
+	}
+
+	instanceID := singleInstanceID(root)
+	desktop = application.New(application.Options{
+		Name:        "degu",
+		Description: "local-first media browser",
+		Icon:        appIcon,
+		// The Wails runtime handles its own routes before handing application
+		// requests to the same embedded handler used by the release CLI.
+		Assets: application.AssetOptions{
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handler.ServeHTTP(w, r)
+			}),
+		},
+		ShouldQuit: func() bool {
+			if closeReady.Load() {
+				return true
+			}
+			beginClose()
+			return false
+		},
+		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Windows: application.WindowsOptions{WebviewUserDataPath: webviewUserDataPath()},
+		Linux:   application.LinuxOptions{ProgramName: "degu", ApplicationID: instanceID},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: instanceID,
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				window := appWindow.Load()
+				if window == nil || closing.Load() {
+					return
+				}
+				application.InvokeAsync(func() {
+					if closing.Load() {
+						return
+					}
+					if runtime.GOOS == "darwin" {
+						desktop.Show()
+					}
+					window.Show()
+					window.UnMinimise()
+					window.Focus()
+				})
+			},
+		},
+	})
+
+	// Wails resolves the single-instance lock in New, before this process can
+	// open the library or start its loopback media server.
+	store, err := db.Open(context.Background(), root)
 	if err != nil {
 		fatalStartup(err.Error())
 	}
-	defer store.Close()
-
 	mediaBaseURL, closeMediaServer := startDesktopMediaServer(root)
-	defer closeMediaServer()
+	cleanup := sync.OnceFunc(func() {
+		closeMediaServer()
+		_ = store.Close()
+	})
+	defer cleanup()
 
-	srv := server.New(server.Config{
+	handler = server.New(server.Config{
 		Root:         root,
 		Version:      version,
 		DB:           store,
 		MediaBaseURL: mediaBaseURL,
-	})
+	}).Handler()
+	desktop.OnShutdown(cleanup)
 
-	var appCtx atomic.Pointer[context.Context]
-	var closingState atomic.Int32 // 0 = open, 1 = flushing pending edits, 2 = ready to close
-
-	err = wails.Run(&options.App{
-		Title:     "degu",
-		Width:     1280,
-		Height:    820,
-		MinWidth:  720,
-		MinHeight: 480,
-		AssetServer: &assetserver.Options{
-			Handler: srv.Handler(),
-		},
-		// landing-page --sky-0; same colour the SPA's body gradient bottoms
-		// out to in its top corners, so the moment between window-open and
-		// SPA-paint is a seamless step into the night sky.
-		BackgroundColour: &options.RGBA{R: 5, G: 7, B: 21, A: 255},
-		OnStartup: func(ctx context.Context) {
-			appCtx.Store(&ctx)
-		},
-		OnBeforeClose: func(ctx context.Context) bool {
-			if closingState.Load() == 2 {
-				return false
-			}
-			if closingState.CompareAndSwap(0, 1) {
-				done := make(chan struct{}, 1)
-				wailsruntime.EventsOnce(ctx, "degu:flushed", func(_ ...interface{}) {
-					select {
-					case done <- struct{}{}:
-					default:
-					}
-				})
-				wailsruntime.EventsEmit(ctx, "degu:before-close")
-				go func() {
-					select {
-					case <-done:
-					case <-time.After(closeFlushTimeout):
-					}
-					closingState.Store(2)
-					wailsruntime.Quit(ctx)
-				}()
-			}
-			return true
-		},
-		Mac: &mac.Options{
-			TitleBar: mac.TitleBarDefault(),
-			About: &mac.AboutInfo{
-				Title:   "degu",
-				Message: "local-first media browser",
-			},
-			Appearance:           mac.NSAppearanceNameDarkAqua,
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
-			Preferences: &mac.Preferences{
-				FullscreenEnabled: mac.Enabled,
-			},
-		},
-		Windows: &windows.Options{
-			Theme:               windows.Dark,
-			WebviewUserDataPath: webviewUserDataPath(),
-		},
-		Linux: &linux.Options{
-			Icon:             appIcon,
-			ProgramName:      "degu",
-			WebviewGpuPolicy: linux.WebviewGpuPolicyNever,
-		},
-		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: singleInstanceID(root),
-			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
-				if ptr := appCtx.Load(); ptr != nil {
-					c := *ptr
-					wailsruntime.Show(c)
-					if wailsruntime.WindowIsMinimised(c) {
-						wailsruntime.WindowUnminimise(c)
-					}
-					wailsruntime.WindowShow(c)
-				}
-			},
-		},
+	// Keep the Wails 2 asset origin for existing WebView preferences.
+	webviewURL := ""
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		webviewURL = "wails://wails/"
+	}
+	mac := application.MacWindow{
+		TitleBar:   application.MacTitleBarDefault,
+		Appearance: application.NSAppearanceNameDarkAqua,
+	}
+	mac.WebviewPreferences.FullscreenEnabled.Set(true)
+	window := desktop.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "degu",
+		URL:              webviewURL,
+		Width:            1280,
+		Height:           820,
+		MinWidth:         720,
+		MinHeight:        480,
+		BackgroundColour: application.NewRGB(5, 7, 21),
+		Mac:              mac,
+		Windows:          application.WindowsWindow{Theme: application.Dark},
+		Linux:            application.LinuxWindow{Icon: appIcon, WebviewGpuPolicy: application.WebviewGpuPolicyNever},
 	})
-	if err != nil {
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if closeReady.Load() {
+			return
+		}
+		event.Cancel()
+		beginClose()
+	})
+	desktop.Event.On("degu:flushed", func(_ *application.CustomEvent) {
+		if closing.Load() {
+			select {
+			case flushed <- struct{}{}:
+			default:
+			}
+		}
+	})
+	appWindow.Store(window)
+
+	if err := desktop.Run(); err != nil {
+		cleanup()
 		fatalStartup("wails: " + err.Error())
 	}
 }
@@ -302,5 +331,5 @@ func singleInstanceIDForOS(root, goos string) string {
 		canon = strings.ToLower(canon)
 	}
 	sum := sha256.Sum256([]byte(canon))
-	return "com.georgebuilds.degu." + hex.EncodeToString(sum[:])[:12]
+	return "com.georgebuilds.degu.root" + hex.EncodeToString(sum[:])[:12]
 }

@@ -46,6 +46,8 @@ When running as the desktop app or headless server, the Wails webview / localhos
 
 **Travel-with-files (recommended).** Download the `.app` (macOS), the `degu` binary (Linux), or `degu.exe` (Windows) from [Releases](https://github.com/georgebuilds/degu/releases/latest). Drop it into the folder of media you want to browse and double-click. degu serves that folder — your tags, loops, people, and SQLite DB (`degu.db`) live next to it, so the whole thing travels as one unit when you move the drive.
 
+On Linux, the desktop app uses GTK 3 and WebKitGTK 4.1. If AppArmor on your system restricts unprivileged user namespaces, the installed Degu executable needs permission to start WebKit's sandbox. [Wails WebKitGTK guidance](https://github.com/wailsapp/wails/issues/6172).
+
 degu strictly serves the folder the binary lives in; there is no fallback. Putting it in `/Applications` or `/usr/local/bin` means degu will try to serve those directories, which is almost never what you want — use an explicit path arg in that case.
 
 **Or pass an explicit path**:
@@ -67,10 +69,10 @@ npm run build:embed  # build SPA + stage @ffmpeg/core into internal/server/stati
 npm run preview      # serve the built SPA bundle
 npm test             # Vitest (run mode)
 npm run test:watch
-go test ./...        # Go backend + desktop helper tests
+make test            # frontend, Go backend and desktop tests
 ```
 
-Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails v2**.
+Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails 3**.
 
 ## Where things live
 

@@ -71,20 +71,24 @@ jobs:
   backend:
     needs: knowledge
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - if: needs.knowledge.outputs.readme_only != 'true'
         uses: actions/checkout@v7
       - if: needs.knowledge.outputs.readme_only != 'true'
         uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.26.12'
       - if: needs.knowledge.outputs.readme_only != 'true'
-        run: go vet ./...
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
       - if: needs.knowledge.outputs.readme_only != 'true'
-        run: go build ./...
+        run: go vet -tags gtk3 ./...
       - if: needs.knowledge.outputs.readme_only != 'true'
-        run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
+        run: go build -tags gtk3 ./...
+      - if: needs.knowledge.outputs.readme_only != 'true'
+        run: go test -tags gtk3 -race -coverprofile=coverage.out -covermode=atomic ./...
       - name: Upload coverage reports to Codecov
         if: needs.knowledge.outputs.readme_only != 'true'
         uses: codecov/codecov-action@v7
@@ -108,3 +112,46 @@ jobs:
       - run: go vet ./...
       - run: go build ./...
       - run: go test ./...
+
+  native-packages:
+    needs: knowledge
+    if: ${{ !cancelled() && needs.knowledge.outputs.readme_only != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: mac
+            runner: macos-15
+          - platform: windows
+            runner: windows-2022
+    uses: ./.github/workflows/package.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      version: '0.0.1'
+      verify: true
+
+  release-staging:
+    needs: native-packages
+    if: needs.native-packages.result == 'success'
+    runs-on: ubuntu-24.04
+    env:
+      INCLUDE_MAC: true
+      INCLUDE_LINUX: true
+      INCLUDE_WINDOWS: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{linux,mac,windows}'
+          path: artifacts
+          merge-multiple: true
+      - run: node scripts/stage-release.mjs artifacts v0.0.1 "$RUNNER_TEMP/degu-notes.md"

@@ -4,15 +4,14 @@ import {
   MAX_TRIM_INPUT_BYTES,
   type FFmpegCoreAssetName,
 } from './video-trim-scope.ts'
+import { clearActiveDriver, setActiveDriver } from './storage-driver.ts'
 
-// ─── Mock: Vite ?url&inline import (no real worker URL in Node) ───────────────
-vi.mock('@ffmpeg/ffmpeg/worker?url&inline', () => ({
-  default: 'blob:mock-worker-url',
+vi.mock('@ffmpeg/ffmpeg/worker?worker&inline', () => ({
+  default: class MockWorker {},
 }))
 
 // ─── Mock: @ffmpeg/util ───────────────────────────────────────────────────────
 vi.mock('@ffmpeg/util', () => ({
-  toBlobURL: vi.fn(async (url: string) => `blob:${url}`),
   fetchFile: vi.fn(async (file: File) => new Uint8Array(file.size)),
 }))
 
@@ -119,9 +118,11 @@ beforeEach(() => {
 
   // Each test starts with a fresh singleton by calling terminateFFmpeg().
   terminateFFmpeg()
+  mockTerminate.mockClear()
 })
 
 afterEach(() => {
+  clearActiveDriver()
   globalThis.fetch = originalFetch
   URL.createObjectURL = originalCreateObjectURL
   URL.revokeObjectURL = originalRevokeObjectURL
@@ -133,7 +134,8 @@ afterEach(() => {
 describe('trimVideoStreamCopy', () => {
   describe('argument validation', () => {
     it('throws when file exceeds MAX_TRIM_INPUT_BYTES', async () => {
-      const file = makeFile('big.mp4', MAX_TRIM_INPUT_BYTES + 1)
+      const file = makeFile('big.mp4', 0)
+      Object.defineProperty(file, 'size', { value: MAX_TRIM_INPUT_BYTES + 1 })
       await expect(
         trimVideoStreamCopy({ file, startSec: 0, endSec: 10 })
       ).rejects.toThrow(/too large/i)
@@ -303,10 +305,10 @@ describe('trimVideoStreamCopy', () => {
         endSec: 5,
         signal: controller.signal,
       })
-      // load is called on the mock instance with { signal }
+      // Loading also has a private abort controller for explicit termination.
       expect(mockFFmpegInstance.load).toHaveBeenCalledWith(
         expect.any(Object),
-        { signal: controller.signal }
+        { signal: expect.any(AbortSignal) }
       )
       expect(mockWriteFile).toHaveBeenCalledWith(
         expect.any(String),
@@ -356,11 +358,38 @@ describe('terminateFFmpeg', () => {
     await trimVideoStreamCopy({ file, startSec: 0, endSec: 5 })
     expect(mockFFmpegInstance.load.mock.calls.length).toBe(loadCallsAfterFirst + 1)
   })
+
+  it('cleans up a failed worker load and permits a fresh load', async () => {
+    mockFFmpegInstance.load.mockRejectedValueOnce(new Error('worker failed'))
+    const options = { file: makeFile('clip.mp4', 512), startSec: 0, endSec: 5 }
+    await expect(trimVideoStreamCopy(options)).rejects.toThrow('worker failed')
+    expect(mockTerminate).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+    await expect(trimVideoStreamCopy(options)).resolves.toBeInstanceOf(Uint8Array)
+    expect(mockFFmpegInstance.load).toHaveBeenCalledTimes(2)
+  })
 })
 
 // ─── offline local loading & SRI-verified CDN fallback ────────────────────────
 
 describe('loadFFmpegCoreAssetURLs', () => {
+  it('reports missing HTTP-mode assets without a CDN request or an orphaned Blob URL', async () => {
+    setActiveDriver({
+      kind: 'http',
+      capabilities: {},
+      rootName: 'media',
+      rootHandle: {} as FileSystemDirectoryHandle,
+      loadTags: vi.fn(),
+      saveTags: vi.fn(),
+    })
+    mockFetch.mockResolvedValueOnce(new Response('missing core', { status: 404 }))
+    await expect(loadFFmpegCoreAssetURLs()).rejects.toThrow('HTTP 404')
+    expect(mockFetch.mock.calls.map(call => String(call[0]))).toEqual([
+      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.js`,
+      `${LOCAL_FFMPEG_BASE}/ffmpeg-core.wasm`,
+    ])
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
   it('loads single-threaded @ffmpeg/core locally from /ffmpeg/* without calling jsDelivr', async () => {
     const result = await loadFFmpegCoreAssetURLs()
     expect(result.source).toBe('local')

@@ -1,0 +1,101 @@
+name: Package Degu
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      verify:
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ inputs.platform }}
+      GOTOOLCHAIN: local
+      VITE_DEGU_FEEDBACK_URL: ${{ !inputs.verify && vars.DEGU_FEEDBACK_URL || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install GTK 3 and WebKitGTK 4.1
+        if: inputs.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Install the Wails generator for native resources
+        if: inputs.platform != 'linux'
+        run: |
+          version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$version"
+          go env GOPATH | awk '{print $0 "/bin"}' >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run build:embed
+      - run: bash scripts/build-desktop.sh "$VERSION"
+      - run: bash scripts/package-release.sh "$VERSION"
+      - run: node --test scripts/test-release-package.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.platform }}
+          path: release/
+          if-no-files-found: error
+      - name: Reopen a shipped library and verify native per-root activation
+        if: inputs.verify && inputs.platform == 'linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEGU_TEST_APPARMOR: true
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox scrot
+          mkdir -p "$RUNNER_TEMP/desktop-evidence" "$RUNNER_TEMP/degu-v0.3.8"
+          prior=degu-cli-v0.3.8-linux-amd64
+          gh release download v0.3.8 --dir "$RUNNER_TEMP/degu-v0.3.8" \
+            --pattern "$prior" --pattern "$prior.sha256"
+          (cd "$RUNNER_TEMP/degu-v0.3.8" && sha256sum -c "$prior.sha256" && chmod +x "$prior")
+          DEGU_PRIOR_CLI="$RUNNER_TEMP/degu-v0.3.8/$prior" \
+            DEGU_SCREENSHOT="$RUNNER_TEMP/desktop-evidence/degu-linux.png" \
+            xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session -- bash scripts/test-native-linux.sh release "$VERSION"
+      - uses: actions/upload-artifact@v7
+        if: inputs.verify && inputs.platform == 'linux' && always()
+        with:
+          name: desktop-evidence
+          path: ${{ runner.temp }}/desktop-evidence
+      - uses: actions/setup-go@v7
+        if: inputs.verify
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build desktop and CLI with Go 1.27
+        if: inputs.verify
+        env:
+          DEGU_MACOS_MIN_VERSION: '13.0'
+        run: |
+          bash scripts/build-desktop.sh "$VERSION"
+          CGO_ENABLED=0 go build -trimpath -o "build/bin/cli-go127" ./cmd/degu
+          if [[ "$PLATFORM" == linux ]]; then
+            CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o "build/bin/cli-arm64-go127" ./cmd/degu
+          fi

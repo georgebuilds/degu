@@ -111,10 +111,10 @@ func TestSingleInstanceIDKeyedByCanonicalRoot(t *testing.T) {
 	idA := singleInstanceID(dirA)
 	idB := singleInstanceID(dirB)
 
-	if !strings.HasPrefix(idA, "com.georgebuilds.degu.") {
+	if !strings.HasPrefix(idA, "com.georgebuilds.degu.root") {
 		t.Fatalf("unexpected prefix: %q", idA)
 	}
-	if len(strings.TrimPrefix(idA, "com.georgebuilds.degu.")) != 12 {
+	if len(strings.TrimPrefix(idA, "com.georgebuilds.degu.root")) != 12 {
 		t.Errorf("expected 12-char hex suffix, got %q", idA)
 	}
 	if idA == idB {
@@ -186,6 +186,23 @@ func TestLoopbackMediaHandlerSecurityAndRange(t *testing.T) {
 	body, _ := io.ReadAll(rec.Body)
 	if string(body) != "2345" {
 		t.Errorf("range body = %q, want 2345", string(body))
+	}
+
+	for _, origin := range []string{"wails://wails", "wails://localhost", "wails://elsewhere"} {
+		t.Run(origin, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodHead, "/tok123/api/file/clip.mp4", nil)
+			req.Host = expectedHost
+			req.Header.Set("Origin", origin)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			want := http.StatusOK
+			if origin == "wails://elsewhere" {
+				want = http.StatusForbidden
+			}
+			if rec.Code != want {
+				t.Errorf("HEAD from %s: got %d, want %d", origin, rec.Code, want)
+			}
+		})
 	}
 
 	// Foreign Host (DNS rebinding) rejected.

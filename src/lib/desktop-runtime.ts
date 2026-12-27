@@ -1,57 +1,40 @@
-type WailsRuntime = {
-  BrowserOpenURL?: (url: string) => void
-  EventsOn?: (eventName: string, callback: (...data: unknown[]) => void) => () => void
-  EventsEmit?: (eventName: string, ...data: unknown[]) => void
+type WailsWindow = Window & {
+  _wails?: { environment?: { OS?: string } }
 }
 
-function getWailsRuntime(): WailsRuntime | null {
-  if (typeof window === 'undefined') return null
-  const rt = (window as Window & { runtime?: WailsRuntime }).runtime
-  return rt && typeof rt === 'object' ? rt : null
-}
-
-/**
- * Reports whether the SPA is currently hosted inside a Wails desktop webview
- * (macOS WKWebView, Linux WebKitGTK, or Windows WebView2).
- */
+/** Wails injects its environment before the desktop page starts. */
 export function isWailsDesktop(): boolean {
-  const rt = getWailsRuntime()
-  return typeof rt?.BrowserOpenURL === 'function'
+  if (typeof window === 'undefined') return false
+  const os = (window as WailsWindow)._wails?.environment?.OS
+  return os === 'darwin' || os === 'linux' || os === 'windows'
 }
 
-/**
- * Open an external URL using Wails' native OS launcher when running inside the
- * desktop app (where `<a target="_blank">` and `window.open` are dropped by
- * WKWebView/WebKitGTK). Returns true if Wails handled the navigation.
- */
+/** Use the native OS launcher for external links in the desktop app. */
 export function openExternalURL(url: string): boolean {
-  const rt = getWailsRuntime()
-  if (typeof rt?.BrowserOpenURL === 'function') {
-    rt.BrowserOpenURL(url)
-    return true
-  }
-  return false
+  if (!isWailsDesktop()) return false
+  void import('@wailsio/runtime')
+    .then(({ Browser }) => Browser.OpenURL(url))
+    .catch(err => console.error('Could not open external URL', err))
+  return true
 }
 
-/**
- * Subscribe to the desktop shell's `degu:before-close` event so pending
- * debounced edits flush before the native window exits. Always emits
- * `degu:flushed` in a finally block so application quit is never stalled.
- */
-export function subscribeBeforeCloseFlush(
-  onFlush: () => Promise<void>
-): () => void {
-  const rt = getWailsRuntime()
-  if (typeof rt?.EventsOn !== 'function') {
-    return () => {}
+/** Acknowledge close after pending tag edits have finished or failed. */
+export function subscribeBeforeCloseFlush(onFlush: () => Promise<void>): () => void {
+  if (!isWailsDesktop()) return () => {}
+  let disposed = false
+  let unsubscribe: (() => void) | undefined
+  void import('@wailsio/runtime').then(({ Events }) => {
+    if (disposed) return
+    unsubscribe = Events.On('degu:before-close', () => {
+      void Promise.resolve()
+        .then(onFlush)
+        .catch(() => {})
+        .then(() => Events.Emit('degu:flushed'))
+        .catch(() => {}) // Native close also has a bounded timeout.
+    })
+  }).catch(() => {})
+  return () => {
+    disposed = true
+    unsubscribe?.()
   }
-  const off = rt.EventsOn('degu:before-close', () => {
-    void Promise.resolve()
-      .then(() => onFlush())
-      .catch(() => {})
-      .finally(() => {
-        rt.EventsEmit?.('degu:flushed')
-      })
-  })
-  return typeof off === 'function' ? off : () => {}
 }

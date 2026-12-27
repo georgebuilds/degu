@@ -27,7 +27,12 @@ test('the embedded app loads, trims and scrubs offline and reports failures', { 
   t.after(async () => {
     for (const [child, exited] of children.reverse()) {
       child.kill()
-      await exited
+      const forceStop = setTimeout(() => child.kill('SIGKILL'), 3_000)
+      try {
+        await exited
+      } finally {
+        clearTimeout(forceStop)
+      }
     }
     ffmpeg.terminate()
     await rm(root, { recursive: true, force: true })
@@ -125,14 +130,18 @@ test('the embedded app loads, trims and scrubs offline and reports failures', { 
   assert.deepEqual(external, [])
 
   if (process.env.DEGU_TEST_DESKTOP) {
+    console.log('Chromium media checks passed. Starting the Linux WebView.')
     await page.close()
     await writeFile(join(root, 'fixture.webm'), original)
     await rm(join(root, 'fixture.trimmed.webm'))
     const desktop = spawn(resolve(process.env.DEGU_TEST_DESKTOP), [root], { stdio: 'inherit' })
     children.push([desktop, once(desktop, 'close')])
     let result
-    for (let i = 0; i < 600; i++) {
-      const payload = await (await fetch(`${origin}/api/tags`)).json()
+    const deadline = Date.now() + 60_000
+    while (Date.now() < deadline) {
+      const status = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(5_000) })
+      assert.equal(status.status, 200)
+      const payload = await status.json()
       result = payload.tags['media-smoke-result']?.[0]
       if (result || desktop.exitCode !== null) break
       await delay(100)

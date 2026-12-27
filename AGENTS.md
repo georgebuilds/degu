@@ -39,7 +39,7 @@ Server mode offers a one-shot verified migration from legacy `index.json` into `
 | Database | **SQLite** via `modernc.org/sqlite` (pure Go, no CGO) |
 | Desktop app | **Wails 3.2.0** (native WebView wrapper with a per-root singleton) |
 
-Root README edits still run frontend CI because Tailwind scans Markdown. CI verifies README links alongside AGENTS.md and the knowledge bundle. The project website is published from `landing/`. See [CI, Dependabot, and Releases](docs/knowledge/releases.md) for download and checksum maintenance.
+Root README edits still run frontend CI because Tailwind scans Markdown. CI verifies README links alongside AGENTS.md and the knowledge bundle. Linux packaging exercises the native window and CLI from the same archive set used for release. The project website is published from `landing/`. See [CI, Dependabot, and Releases](docs/knowledge/releases.md) for download and checksum maintenance.
 
 ## Commands
 

@@ -65,7 +65,7 @@ jobs:
           path: release/
           if-no-files-found: error
       - name: Reopen a shipped library and verify native per-root activation
-        if: inputs.verify && inputs.platform == 'linux'
+        if: inputs.platform == 'linux'
         env:
           GH_TOKEN: ${{ github.token }}
           DEGU_TEST_APPARMOR: true
@@ -80,7 +80,7 @@ jobs:
             DEGU_SCREENSHOT="$RUNNER_TEMP/desktop-evidence/degu-linux.png" \
             xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session -- bash scripts/test-native-linux.sh release "$VERSION"
       - uses: actions/upload-artifact@v7
-        if: inputs.verify && inputs.platform == 'linux' && always()
+        if: inputs.platform == 'linux' && always()
         with:
           name: desktop-evidence
           path: ${{ runner.temp }}/desktop-evidence

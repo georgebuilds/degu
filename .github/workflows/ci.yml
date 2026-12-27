@@ -64,6 +64,10 @@ jobs:
           files: coverage/lcov.info
           flags: frontend
       - run: npm run build
+        env:
+          VITE_DEGU_FEEDBACK_URL: https://feedback.test/degu
+      - run: npx playwright install --with-deps chromium
+      - run: node --test scripts/test-settings-browser.mjs
       - name: Require successful README validation
         if: needs.knowledge.outputs.readme_only == 'true'
         run: test "${{ needs.knowledge.result }}" = success

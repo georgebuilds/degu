@@ -72,7 +72,7 @@ npm run test:watch
 make test            # frontend, Go backend and desktop tests
 ```
 
-Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails 3**.
+Tech: **Preact 11**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails 3**.
 
 ## Where things live
 

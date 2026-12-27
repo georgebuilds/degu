@@ -53,7 +53,11 @@ let result
 try {
   await click('Library — browse files')
   const valid = await preview('fixture.webm')
-  await until('video decode', () => valid.querySelector('video')?.readyState >= 2)
+  await until('video decode', () => {
+    const video = valid.querySelector('video')
+    if (video?.error) throw new Error(`WebView video error ${video.error.code} (${video.error.message})`)
+    return video?.readyState >= 2
+  })
   await click('Export trim', valid)
   await until('missing local WASM error', () => valid.textContent.includes('HTTP 404 fetching /ffmpeg/ffmpeg-core.wasm'))
   await click('Export trim', valid)

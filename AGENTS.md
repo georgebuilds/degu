@@ -213,6 +213,7 @@ The default start mode is configurable in `SettingsModal` and persisted by `sett
 
 - Users save multiple **loops** per video (start/end times) from `PreviewModal`; `useVideoABLoop` constrains playback. Same hook powers loops pinned to `ViewerPane`.
 - **Trim export** (`-c copy` via `ffmpeg.wasm`, served locally offline from `/ffmpeg/*` in desktop/server mode, or via SHA-256-verified fallback in standalone FSA mode) writes a sibling file when possible, else falls back to `showSaveFilePicker`. Stream-copy snaps cuts to keyframes; size limit is `MAX_TRIM_INPUT_BYTES` (~512 MiB).
+- Linux and Windows desktop previews read media ranges through a read-only, token-scoped loopback listener. The embedded handler still serves the rest of the API and the WASM assets.
 
 ### Storage stats and filename normalization
 

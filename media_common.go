@@ -10,18 +10,15 @@ import (
 )
 
 // newLoopbackMediaHandler builds a read-only GET/HEAD HTTP handler for
-// /<token>/api/file/* backed by api.FileHandler. Used on Windows desktop so
-// large videos stream directly over loopback TCP with HTTP Range support
-// instead of being double-buffered in Wails' WebView2 AssetServer bridge.
+// /<token>/api/file/* backed by api.FileHandler. Native WebViews can stream
+// large videos directly over loopback TCP with HTTP Range support.
 //
 // Security boundaries:
 //   - Requires Host == expectedHost (defends against DNS rebinding).
 //   - Requires the per-process 128-bit capability token in the URL prefix
 //     compared in constant time.
-//   - When Origin or Referer is present, allows only wails.localhost or
-//     127.0.0.1 (WebView2 serves the SPA on http://wails.localhost/ and sends
-//     Sec-Fetch-Site: cross-site to http://127.0.0.1:<port>, so we validate
-//     Origin/Referer hosts instead of rejecting cross-site).
+//   - When Origin or Referer is present, allows only the Wails and loopback
+//     origins. Requests from the native WebView can be classified as cross-site.
 func newLoopbackMediaHandler(token, expectedHost, root string) http.Handler {
 	fileHandler := api.FileHandler(root, nil)
 	tokenBytes := []byte(token)
@@ -68,5 +65,9 @@ func isAllowedLoopbackMediaCaller(raw string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	return host == "wails.localhost" || host == "127.0.0.1" || host == "localhost"
+	if u.Scheme == "wails" {
+		return host == "wails" || host == "localhost"
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") &&
+		(host == "wails.localhost" || host == "127.0.0.1" || host == "localhost")
 }

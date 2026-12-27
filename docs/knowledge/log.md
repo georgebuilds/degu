@@ -2,7 +2,7 @@
 
 ## 2026-12-27
 
-- Updated FFmpeg WASM to 0.13.0, bundled the module worker into the SPA, and added a Chromium smoke test for offline playback, trim, metadata scrub, and recovery from a failed core load. See [Media, FFmpeg, and People](media-and-people.md).
+- Updated FFmpeg WASM to 0.13.0, bundled the module worker into the SPA, and added Chromium and WebKitGTK smoke tests for offline playback, trim, metadata scrub, and recovery from a failed core load. Linux WebViews stream media from the token-scoped loopback listener. See [Media, FFmpeg, and People](media-and-people.md) and [Storage and HTTP API](storage-and-api.md).
 
 ## 2026-12-18
 

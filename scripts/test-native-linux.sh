@@ -90,6 +90,8 @@ for _ in {1..60}; do
 done
 if [[ "$(xdotool getactivewindow)" != "$first" ]]; then
   echo 'Relaunching the same root did not activate the first window.' >&2
+  xprop -id "$first" WM_STATE _NET_WM_STATE || true
+  xprop -root _NET_ACTIVE_WINDOW || true
   exit 1
 fi
 curl -fsS "${url}api/healthz" | jq -e '.ok == true'

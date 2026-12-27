@@ -101,14 +101,21 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: instanceID,
 			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
-				if window := appWindow.Load(); window != nil {
-					desktop.Show()
-					window.Show()
-					if window.IsMinimised() {
-						window.UnMinimise()
-					}
-					window.Focus()
+				window := appWindow.Load()
+				if window == nil || closing.Load() {
+					return
 				}
+				application.InvokeAsync(func() {
+					if closing.Load() {
+						return
+					}
+					if runtime.GOOS == "darwin" {
+						desktop.Show()
+					}
+					window.Show()
+					window.UnMinimise()
+					window.Focus()
+				})
 			},
 		},
 	})
@@ -168,9 +175,7 @@ func main() {
 			}
 		}
 	})
-	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-		appWindow.Store(window)
-	})
+	appWindow.Store(window)
 
 	if err := desktop.Run(); err != nil {
 		cleanup()

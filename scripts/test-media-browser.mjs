@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { FFmpeg } from '@ffmpeg/ffmpeg'
 import { chromium } from 'playwright'
 
@@ -19,9 +21,14 @@ async function probe(name, bytes) {
   return JSON.parse(await ffmpeg.readFile('probe.json', 'utf8'))
 }
 
-test('the packaged browser app loads, trims and scrubs offline and reports failures', { timeout: 90_000 }, async t => {
+test('the embedded app loads, trims and scrubs offline and reports failures', { timeout: 150_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'degu-media-'))
+  const children = []
   t.after(async () => {
+    for (const [child, exited] of children.reverse()) {
+      child.kill()
+      await exited
+    }
     ffmpeg.terminate()
     await rm(root, { recursive: true, force: true })
   })
@@ -35,12 +42,11 @@ test('the packaged browser app loads, trims and scrubs offline and reports failu
   const corrupt = Buffer.from('Invalid media file\n')
   await writeFile(join(root, 'corrupt.webm'), corrupt)
 
-  const cli = spawn(resolve(process.env.DEGU_TEST_CLI || 'bin/degu'), ['-no-browser', '-port', '0', root])
+  const cli = spawn(resolve(process.env.DEGU_TEST_CLI || 'bin/degu'), [
+    '-no-browser', '-port', String(randomInt(20_000, 60_000)), root,
+  ])
   const exit = once(cli, 'close')
-  t.after(async () => {
-    cli.kill()
-    await exit
-  })
+  children.push([cli, exit])
   const origin = await new Promise((resolveOrigin, reject) => {
     let output = ''
     cli.stdout.on('data', chunk => {
@@ -117,4 +123,26 @@ test('the packaged browser app loads, trims and scrubs offline and reports failu
   await scrub(/Failed:\s*1/)
   assert.deepEqual(await readFile(join(root, 'corrupt.webm')), corrupt)
   assert.deepEqual(external, [])
+
+  if (process.env.DEGU_TEST_DESKTOP) {
+    await page.close()
+    await writeFile(join(root, 'fixture.webm'), original)
+    await rm(join(root, 'fixture.trimmed.webm'))
+    const desktop = spawn(resolve(process.env.DEGU_TEST_DESKTOP), [root], { stdio: 'inherit' })
+    children.push([desktop, once(desktop, 'close')])
+    let result
+    for (let i = 0; i < 600; i++) {
+      const payload = await (await fetch(`${origin}/api/tags`)).json()
+      result = payload['media-smoke-result']?.[0]
+      if (result || desktop.exitCode !== null) break
+      await delay(100)
+    }
+    assert.equal(result, 'pass', `Native WebView media test: ${result ?? 'no result'}`)
+    const nativeTrim = await probe('native-trim.webm', await readFile(join(root, 'fixture.trimmed.webm')))
+    assert.ok(Number(nativeTrim.format.duration) > 0 && Number(nativeTrim.format.duration) <= 1.1)
+    const nativeScrub = await probe('native-scrub.webm', await readFile(join(root, 'fixture.webm')))
+    assert.equal(nativeScrub.format.tags?.title, undefined)
+    assert.equal(Number(nativeScrub.format.duration), 2)
+    assert.deepEqual(await readFile(join(root, 'corrupt.webm')), corrupt)
+  }
 })

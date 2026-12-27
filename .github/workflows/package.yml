@@ -88,3 +88,6 @@ jobs:
         run: |
           bash scripts/build-desktop.sh "$VERSION"
           CGO_ENABLED=0 go build -trimpath -o "build/bin/cli-go127" ./cmd/degu
+          if [[ "$PLATFORM" == linux ]]; then
+            CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o "build/bin/cli-arm64-go127" ./cmd/degu
+          fi

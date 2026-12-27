@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -19,6 +20,17 @@ func TestNewHTTPServerTimeoutsAllowLargeUploads(t *testing.T) {
 	}
 	if srv.IdleTimeout != 120*time.Second {
 		t.Errorf("IdleTimeout: got %v, want 120s", srv.IdleTimeout)
+	}
+}
+
+func TestListenReportsAssignedEphemeralPort(t *testing.T) {
+	listener, addr, err := listen("127.0.0.1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if addr != listener.Addr().String() || listener.Addr().(*net.TCPAddr).Port == 0 {
+		t.Fatalf("listen returned %q for bound address %s", addr, listener.Addr())
 	}
 }
 

@@ -15,7 +15,7 @@ generated:
 CI checks every pull request and push to `main` with `contents: read`.
 
 1. **frontend:** `npm ci`, `npx tsc -b`, `npm test -- --run --coverage` (uploaded to Codecov), and `npm run build` (enforcing the single-file `dist/index.html` contract via `stripOrphanWorkers`).
-2. **backend:** `go vet ./...`, `go build ./...`, and `go test -race -coverprofile=coverage.out -covermode=atomic ./...` on `ubuntu-latest` (uploaded to Codecov).
+2. **backend:** Runs Go vet, build and race tests with the `gtk3` tag on Ubuntu 24.04. Coverage is uploaded to Codecov.
 3. **backend-windows:** `go vet ./...`, `go build ./...`, and `go test ./...` on `windows-latest` to catch Windows path, SQLite URI, and filesystem regressions.
 4. **knowledge:** Verifies the pinned knp v0.2.1 release checksum and validates the knowledge bundle plus repository-relative links in AGENTS.md and README.md.
 

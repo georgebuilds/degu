@@ -67,10 +67,10 @@ npm run build:embed  # build SPA + stage @ffmpeg/core into internal/server/stati
 npm run preview      # serve the built SPA bundle
 npm test             # Vitest (run mode)
 npm run test:watch
-go test ./...        # Go backend + desktop helper tests
+make test            # frontend, Go backend and desktop tests
 ```
 
-Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails v2**.
+Tech: **Preact 10**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **Vitest 4** (`@testing-library/preact` + `happy-dom` for component tests), **`@ffmpeg/ffmpeg`** + `@ffmpeg/core` + `@ffmpeg/util` (served locally from the embedded Go server in desktop/server mode), **Go 1.26**, **SQLite** (`modernc.org/sqlite`), **Wails 3**.
 
 ## Where things live
 

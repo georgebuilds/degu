@@ -60,7 +60,7 @@ jobs:
             echo 'Select at least one platform.' >&2
             exit 1
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null || gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists." >&2
             exit 1
           fi
@@ -125,4 +125,4 @@ jobs:
       - name: Verify release staging and assemble notes
         run: node scripts/stage-release.mjs artifacts "$TAG" "$RUNNER_TEMP/degu-notes.md"
       - name: Publish the verified assets
-        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/degu-notes.md" "${GITHUB_WORKSPACE}"/artifacts/*
+        run: gh release create "$TAG" --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/degu-notes.md" "${GITHUB_WORKSPACE}"/artifacts/*

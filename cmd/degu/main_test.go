@@ -41,7 +41,8 @@ func TestListenSupportsIPv6Loopback(t *testing.T) {
 		t.Skipf("IPv6 loopback unavailable: %v", err)
 	}
 	defer l.Close()
-	if addr != "[::1]:0" {
-		t.Errorf("listen(::1, 0) addr = %q, want [::1]:0", addr)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host != "::1" || port == "0" || addr != l.Addr().String() {
+		t.Errorf("listen(::1, 0) returned %q for bound address %s", addr, l.Addr())
 	}
 }

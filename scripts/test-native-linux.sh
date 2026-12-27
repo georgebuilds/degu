@@ -24,18 +24,40 @@ tar -xzf "$release/degu-$tag-linux-amd64.tar.gz" -C "$scratch/bin"
 gui="$scratch/bin/degu"
 cli="$release/degu-cli-$tag-linux-amd64"
 
+wait_for_url() {
+  local file="$1" url=''
+  for _ in {1..100}; do
+    url="$(awk '/^  url / {print $2}' "$file")"
+    if [[ -n "$url" ]]; then
+      printf '%s\n' "$url"
+      return
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+if [[ -n "${DEGU_PRIOR_CLI:-}" ]]; then
+  "$DEGU_PRIOR_CLI" -no-browser -port 19788 "$root" > "$scratch/prior.log" 2>&1 &
+  prior_pid="$!"
+  pids+=("$prior_pid")
+  prior_url="$(wait_for_url "$scratch/prior.log")"
+  curl -fsS -X PUT -H "Origin: ${prior_url%/}" -H 'Content-Type: application/json' \
+    --data '{"tags":{"example.png":["previous-release"]}}' "${prior_url}api/tags"
+  kill -TERM "$prior_pid"
+  wait "$prior_pid"
+  unset 'pids[-1]'
+fi
+
 openbox > "$scratch/wm.log" 2>&1 &
 pids+=("$!")
 "$cli" -no-browser -port 0 "$root" > "$scratch/cli.log" 2>&1 &
 pids+=("$!")
-url=''
-for _ in {1..100}; do
-  url="$(awk '/^  url / {print $2}' "$scratch/cli.log")"
-  [[ -z "$url" ]] || break
-  sleep 0.1
-done
-[[ -n "$url" ]]
+url="$(wait_for_url "$scratch/cli.log")"
 curl -fsS "${url}api/info" | jq -e --arg root "$root" '.root == $root'
+if [[ -n "${DEGU_PRIOR_CLI:-}" ]]; then
+  curl -fsS "${url}api/tags" | jq -e '.tags["example.png"] == ["previous-release"]'
+fi
 "$gui" "$root" > "$scratch/desktop.log" 2>&1 &
 first_pid="$!"
 pids+=("$first_pid")

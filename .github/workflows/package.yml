@@ -64,12 +64,19 @@ jobs:
           name: ${{ inputs.platform }}
           path: release/
           if-no-files-found: error
-      - name: Test native per-root activation and CLI coexistence
+      - name: Reopen a shipped library and verify native per-root activation
         if: inputs.verify && inputs.platform == 'linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get install -y --no-install-recommends xvfb xauth xdotool openbox scrot
-          mkdir -p "$RUNNER_TEMP/desktop-evidence"
-          DEGU_SCREENSHOT="$RUNNER_TEMP/desktop-evidence/degu-linux.png" \
+          mkdir -p "$RUNNER_TEMP/desktop-evidence" "$RUNNER_TEMP/degu-v0.3.8"
+          prior=degu-cli-v0.3.8-linux-amd64
+          gh release download v0.3.8 --dir "$RUNNER_TEMP/degu-v0.3.8" \
+            --pattern "$prior" --pattern "$prior.sha256"
+          (cd "$RUNNER_TEMP/degu-v0.3.8" && sha256sum -c "$prior.sha256" && chmod +x "$prior")
+          DEGU_PRIOR_CLI="$RUNNER_TEMP/degu-v0.3.8/$prior" \
+            DEGU_SCREENSHOT="$RUNNER_TEMP/desktop-evidence/degu-linux.png" \
             xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session -- bash scripts/test-native-linux.sh release "$VERSION"
       - uses: actions/upload-artifact@v7
         if: inputs.verify && inputs.platform == 'linux' && always()

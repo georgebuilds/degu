@@ -120,6 +120,7 @@ jobs:
           node-version-file: .nvmrc
       - uses: actions/download-artifact@v8
         with:
+          pattern: '{linux,mac,windows}'
           path: artifacts
           merge-multiple: true
       - name: Verify release staging and assemble notes

@@ -62,6 +62,7 @@ func main() {
 	var appWindow atomic.Pointer[application.WebviewWindow]
 	var handler http.Handler
 	var closing atomic.Bool
+	var closeReady atomic.Bool
 	flushed := make(chan struct{}, 1)
 	beginClose := func() {
 		if !closing.CompareAndSwap(false, true) {
@@ -75,6 +76,7 @@ func main() {
 			case <-flushed:
 			case <-timer.C:
 			}
+			closeReady.Store(true)
 			desktop.Quit()
 		}()
 	}
@@ -92,6 +94,9 @@ func main() {
 			}),
 		},
 		ShouldQuit: func() bool {
+			if closeReady.Load() {
+				return true
+			}
 			beginClose()
 			return false
 		},
@@ -164,6 +169,9 @@ func main() {
 		Linux:            application.LinuxWindow{Icon: appIcon, WebviewGpuPolicy: application.WebviewGpuPolicyNever},
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if closeReady.Load() {
+			return
+		}
 		event.Cancel()
 		beginClose()
 	})

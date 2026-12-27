@@ -46,6 +46,8 @@ When running as the desktop app or headless server, the Wails webview / localhos
 
 **Travel-with-files (recommended).** Download the `.app` (macOS), the `degu` binary (Linux), or `degu.exe` (Windows) from [Releases](https://github.com/georgebuilds/degu/releases/latest). Drop it into the folder of media you want to browse and double-click. degu serves that folder — your tags, loops, people, and SQLite DB (`degu.db`) live next to it, so the whole thing travels as one unit when you move the drive.
 
+On Linux, the desktop app uses GTK 3 and WebKitGTK 4.1. If AppArmor on your system restricts unprivileged user namespaces, the installed Degu executable needs permission to start WebKit's sandbox. [Wails WebKitGTK guidance](https://github.com/wailsapp/wails/issues/6172).
+
 degu strictly serves the folder the binary lives in; there is no fallback. Putting it in `/Applications` or `/usr/local/bin` means degu will try to serve those directories, which is almost never what you want — use an explicit path arg in that case.
 
 **Or pass an explicit path**:

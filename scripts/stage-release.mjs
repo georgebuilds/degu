@@ -41,7 +41,7 @@ export function releaseNotes(tag, platforms) {
   if (platforms.includes('linux')) lines.push(
     '## Linux (x86_64 GUI and x86_64/arm64 CLI)', '',
     `Extract \`degu-${tag}-linux-amd64.tar.gz\` into your media folder and run \`./degu\`.`,
-    'The desktop app requires GTK 3 and WebKitGTK 4.1.', '',
+    'The desktop app requires GTK 3 and WebKitGTK 4.1. On hosts that restrict unprivileged user namespaces, [allow the installed executable to start the WebKit sandbox](https://github.com/wailsapp/wails/issues/6172).', '',
   )
   if (platforms.includes('windows')) lines.push(
     '## Windows (x64)', '',

@@ -20,4 +20,4 @@ if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] &&
   sudo apparmor_parser -r "$profile"
 fi
 
-xvfb-run -a dbus-run-session -- node --test scripts/test-media-browser.mjs
+timeout --kill-after=5s 120s xvfb-run -a dbus-run-session -- node --test scripts/test-media-browser.mjs

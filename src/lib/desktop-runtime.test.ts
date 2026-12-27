@@ -1,56 +1,50 @@
 /** @vitest-environment happy-dom */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  isWailsDesktop,
-  openExternalURL,
-  subscribeBeforeCloseFlush,
-} from './desktop-runtime'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Browser, Events, System } from '@wailsio/runtime'
+import { isWailsDesktop, openExternalURL, subscribeBeforeCloseFlush } from './desktop-runtime'
 
-afterEach(() => {
-  delete (window as Window & { runtime?: unknown }).runtime
+vi.mock('@wailsio/runtime', () => ({
+  Browser: { OpenURL: vi.fn(async () => {}) },
+  Events: { On: vi.fn(), Emit: vi.fn(async () => false) },
+  System: { IsDesktop: vi.fn() },
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(System.IsDesktop).mockReturnValue(false)
 })
 
 describe('desktop-runtime', () => {
-  it('returns false outside Wails desktop', () => {
+  it('leaves links and events to the browser outside the desktop app', () => {
     expect(isWailsDesktop()).toBe(false)
     expect(openExternalURL('https://example.com')).toBe(false)
+    subscribeBeforeCloseFlush(vi.fn())()
+    expect(Browser.OpenURL).not.toHaveBeenCalled()
+    expect(Events.On).not.toHaveBeenCalled()
   })
 
-  it('routes external URLs through window.runtime.BrowserOpenURL in Wails', () => {
-    const BrowserOpenURL = vi.fn()
-    ;(window as Window & { runtime?: unknown }).runtime = { BrowserOpenURL }
-
+  it('opens external URLs through the native runtime', () => {
+    vi.mocked(System.IsDesktop).mockReturnValue(true)
     expect(isWailsDesktop()).toBe(true)
     expect(openExternalURL('https://github.com/georgebuilds/degu/releases')).toBe(true)
-    expect(BrowserOpenURL).toHaveBeenCalledWith(
-      'https://github.com/georgebuilds/degu/releases'
-    )
+    expect(Browser.OpenURL).toHaveBeenCalledWith('https://github.com/georgebuilds/degu/releases')
   })
 
-  it('flushes and emits degu:flushed when degu:before-close fires', async () => {
-    let handler: (() => void) | null = null
+  it.each([false, true])('acknowledges close after flushing, with failure %s', async fails => {
+    vi.mocked(System.IsDesktop).mockReturnValue(true)
     const off = vi.fn()
-    const EventsOn = vi.fn((name: string, cb: () => void) => {
-      if (name === 'degu:before-close') handler = cb
-      return off
+    vi.mocked(Events.On).mockReturnValue(off)
+    const flush = vi.fn(async () => {
+      expect(Events.Emit).not.toHaveBeenCalled()
+      if (fails) throw new Error('save failed')
     })
-    const EventsEmit = vi.fn()
-    ;(window as Window & { runtime?: unknown }).runtime = {
-      BrowserOpenURL: vi.fn(),
-      EventsOn,
-      EventsEmit,
-    }
-
-    const flush = vi.fn(async () => {})
-    const unsub = subscribeBeforeCloseFlush(flush)
-    expect(EventsOn).toHaveBeenCalledWith('degu:before-close', expect.any(Function))
-
-    handler!()
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(flush).toHaveBeenCalledTimes(1)
-    expect(EventsEmit).toHaveBeenCalledWith('degu:flushed')
-
-    unsub()
-    expect(off).toHaveBeenCalledTimes(1)
+    const unsubscribe = subscribeBeforeCloseFlush(flush)
+    expect(Events.On).toHaveBeenCalledWith('degu:before-close', expect.any(Function))
+    const [, handler] = vi.mocked(Events.On).mock.calls[0]!
+    handler({ name: 'degu:before-close', data: null })
+    await vi.waitFor(() => expect(Events.Emit).toHaveBeenCalledWith('degu:flushed'))
+    expect(flush).toHaveBeenCalledOnce()
+    unsubscribe()
+    expect(off).toHaveBeenCalledOnce()
   })
 })

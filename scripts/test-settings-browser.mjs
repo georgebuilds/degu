@@ -48,7 +48,7 @@ test('settings keeps keyboard focus and the report form preserves failed drafts'
   })
 
   await page.goto(origin)
-  const opener = page.getByRole('button', { name: 'Settings', exact: true })
+  const opener = page.locator('button[aria-label="Settings"]')
   await opener.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   const close = dialog.getByRole('button', { name: 'Close settings' })

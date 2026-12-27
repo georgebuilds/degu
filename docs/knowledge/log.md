@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-27
+
+- Updated FFmpeg WASM to 0.13.0, bundled the module worker into the SPA, and added a Chromium smoke test for offline playback, trim, metadata scrub, and recovery from a failed core load. See [Media, FFmpeg, and People](media-and-people.md).
+
 ## 2026-12-18
 
 - Added `DriverCapabilities` (`people`) and `hasDriverCapability` to `StorageDriver`, hiding People mode (`ModeRail`, `SettingsModal`, `AppShell`, falling back to Triage when `people` was saved) and `FaceOverlay` in `PreviewModal` when running in Drop-on-Drive FSA mode without a Go backend. See [Architecture](architecture.md) and [Media, FFmpeg, and People](media-and-people.md).

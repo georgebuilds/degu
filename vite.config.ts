@@ -76,6 +76,7 @@ export default defineConfig({
   preview: {
     headers: COI_HEADERS,
   },
+  worker: { format: 'es' },
   build: {
     target: 'esnext',
     assetsInlineLimit: 100_000_000,

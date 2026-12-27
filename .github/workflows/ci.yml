@@ -96,6 +96,27 @@ jobs:
         if: needs.knowledge.outputs.readme_only == 'true'
         run: test "${{ needs.knowledge.result }}" = success
 
+  media-browser:
+    needs: knowledge
+    if: ${{ !cancelled() && needs.knowledge.outputs.readme_only != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: make cli
+      - run: node --test scripts/test-media-browser.mjs
+
   backend-windows:
     needs: knowledge
     if: ${{ !cancelled() && needs.knowledge.outputs.readme_only != 'true' }}

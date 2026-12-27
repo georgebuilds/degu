@@ -10,19 +10,19 @@
  */
 
 /** Must match the installed `@ffmpeg/core` version in package.json. */
-export const FFMPEG_CORE_VERSION = '0.12.10'
+export const FFMPEG_CORE_VERSION = '0.13.0'
 
 /**
- * Expected lowercase hex SHA-256 digests for `@ffmpeg/core@0.12.10` ESM
+ * Expected lowercase hex SHA-256 digests for the pinned `@ffmpeg/core` ESM
  * assets. Verified before executing any remote fallback bytes in standalone
  * single-file FSA mode; desktop/server mode serves these same files locally
  * from the embedded Go binary at `/ffmpeg/*`.
  */
 export const FFMPEG_CORE_SHA256 = {
   'ffmpeg-core.js':
-    '67a48f11645f85439f3fde4f2119042c16b374b910206b7a7a24f342e28dcae3',
+    '3768cf6956aed622263e073851e8fbda70fc18edf6b4daa66d04ae55ed262b5f',
   'ffmpeg-core.wasm':
-    '9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7',
+    '835a6df221f059011db44c2d3a77bdfc3028518e505e9deb05c380ccc6fd5996',
 } as const
 
 export type FFmpegCoreAssetName = keyof typeof FFMPEG_CORE_SHA256

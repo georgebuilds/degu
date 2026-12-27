@@ -5,15 +5,19 @@ import {
   type FFmpegCoreAssetName,
 } from './video-trim-scope.ts'
 import type { FFmpeg, ProgressEventCallback } from '@ffmpeg/ffmpeg'
-import ffmpegClassWorkerEntryUrl from '@ffmpeg/ffmpeg/worker?url&inline'
+import InlineFFmpegWorker from '@ffmpeg/ffmpeg/worker?worker&inline'
+import { getActiveDriverOrNull } from './storage-driver.ts'
 
 export const LOCAL_FFMPEG_BASE = '/ffmpeg'
 export const CDN_FFMPEG_BASE = `https://cdn.jsdelivr.net/npm/@ffmpeg/core@${FFMPEG_CORE_VERSION}/dist/esm`
 
 let ffmpegInstance: FFmpeg | null = null
 let loadPromise: Promise<FFmpeg> | null = null
+let loadController: AbortController | null = null
 
 export function terminateFFmpeg(): void {
+  loadController?.abort()
+  loadController = null
   ffmpegInstance?.terminate()
   ffmpegInstance = null
   loadPromise = null
@@ -53,13 +57,12 @@ function canFetchLocalAssets(): boolean {
   return location.protocol !== 'file:'
 }
 
-async function fetchAssetBlobURL(
+async function fetchAsset(
   url: string,
-  mimeType: string,
   asset: FFmpegCoreAssetName,
   verifyDigest: boolean,
   signal?: AbortSignal
-): Promise<string> {
+): Promise<ArrayBuffer> {
   const res = await fetch(url, { signal })
   if (!res.ok) {
     throw new Error(`HTTP ${String(res.status)} fetching ${url}`)
@@ -72,7 +75,23 @@ async function fetchAssetBlobURL(
   if (verifyDigest) {
     await verifyAssetDigest(asset, bytes, url)
   }
-  return URL.createObjectURL(new Blob([bytes], { type: mimeType }))
+  return bytes
+}
+
+async function fetchCoreAssets(base: string, verify: boolean, signal?: AbortSignal) {
+  const [js, wasm] = await Promise.all([
+    fetchAsset(`${base}/ffmpeg-core.js`, 'ffmpeg-core.js', verify, signal),
+    fetchAsset(`${base}/ffmpeg-core.wasm`, 'ffmpeg-core.wasm', verify, signal),
+  ])
+  if (signal?.aborted) throw signal.reason
+  const coreURL = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }))
+  try {
+    const wasmURL = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }))
+    return { coreURL, wasmURL }
+  } catch (err) {
+    URL.revokeObjectURL(coreURL)
+    throw err
+  }
 }
 
 /**
@@ -90,62 +109,14 @@ export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
   wasmURL: string
   source: 'local' | 'cdn-verified'
 }> {
-  const specs: ReadonlyArray<{
-    key: 'coreURL' | 'wasmURL'
-    asset: FFmpegCoreAssetName
-    mimeType: string
-  }> = [
-    { key: 'coreURL', asset: 'ffmpeg-core.js', mimeType: 'text/javascript' },
-    { key: 'wasmURL', asset: 'ffmpeg-core.wasm', mimeType: 'application/wasm' },
-  ]
-
   if (canFetchLocalAssets()) {
-    const localURLs: string[] = []
     try {
-      const resolved = await Promise.all(
-        specs.map(async spec => {
-          const url = await fetchAssetBlobURL(
-            `${LOCAL_FFMPEG_BASE}/${spec.asset}`,
-            spec.mimeType,
-            spec.asset,
-            false,
-            signal
-          )
-          localURLs.push(url)
-          return [spec.key, url] as const
-        })
-      )
-      const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL', string>
-      return { ...map, source: 'local' }
+      return { ...await fetchCoreAssets(LOCAL_FFMPEG_BASE, false, signal), source: 'local' }
     } catch (err) {
-      for (const u of localURLs) URL.revokeObjectURL(u)
-      if (signal?.aborted) throw err
-      // Local `/ffmpeg/*` assets are absent (standalone single-file FSA build).
-      // Fall through to the SHA-256-verified CDN fallback.
+      if (signal?.aborted || getActiveDriverOrNull()?.kind === 'http') throw err
     }
   }
-
-  const cdnURLs: string[] = []
-  try {
-    const resolved = await Promise.all(
-      specs.map(async spec => {
-        const url = await fetchAssetBlobURL(
-          `${CDN_FFMPEG_BASE}/${spec.asset}`,
-          spec.mimeType,
-          spec.asset,
-          true,
-          signal
-        )
-        cdnURLs.push(url)
-        return [spec.key, url] as const
-      })
-    )
-    const map = Object.fromEntries(resolved) as Record<'coreURL' | 'wasmURL', string>
-    return { ...map, source: 'cdn-verified' }
-  } catch (err) {
-    for (const u of cdnURLs) URL.revokeObjectURL(u)
-    throw err
-  }
+  return { ...await fetchCoreAssets(CDN_FFMPEG_BASE, true, signal), source: 'cdn-verified' }
 }
 
 /**
@@ -155,33 +126,47 @@ export async function loadFFmpegCoreAssetURLs(signal?: AbortSignal): Promise<{
  * download rather than loading a second copy.
  */
 export async function getLoadedFFmpeg(signal?: AbortSignal): Promise<FFmpeg> {
+  if (signal?.aborted) throw signal.reason
   if (ffmpegInstance?.loaded) return ffmpegInstance
   if (!loadPromise) {
+    const controller = new AbortController()
+    const abort = () => controller.abort(signal?.reason)
+    signal?.addEventListener('abort', abort, { once: true })
+    loadController = controller
     loadPromise = (async () => {
+      let ffmpeg: FFmpeg | undefined
+      let assets: Awaited<ReturnType<typeof loadFFmpegCoreAssetURLs>> | undefined
       try {
-        const [{ FFmpeg }, { toBlobURL }] = await Promise.all([
-          import('@ffmpeg/ffmpeg'),
-          import('@ffmpeg/util'),
-        ])
-        const ffmpeg = new FFmpeg()
-        const [classWorkerURL, coreAssets] = await Promise.all([
-          toBlobURL(ffmpegClassWorkerEntryUrl, 'text/javascript'),
-          loadFFmpegCoreAssetURLs(signal),
-        ])
+        const { FFmpeg } = await import('@ffmpeg/ffmpeg')
+        // Vite bundles the worker's sibling imports into the single-file app.
+        ffmpeg = new (class extends FFmpeg {
+          protected override createWorker(): Worker {
+            return new InlineFFmpegWorker()
+          }
+        })()
+        assets = await loadFFmpegCoreAssetURLs(controller.signal)
+        if (controller.signal.aborted) throw controller.signal.reason
+        const { coreURL, wasmURL } = assets
         await ffmpeg.load(
-          {
-            classWorkerURL,
-            coreURL: coreAssets.coreURL,
-            wasmURL: coreAssets.wasmURL,
-          },
-          { signal }
+          { coreURL, wasmURL },
+          { signal: controller.signal }
         )
+        if (controller.signal.aborted) throw controller.signal.reason
         ffmpegInstance = ffmpeg
         return ffmpeg
       } catch (e) {
-        loadPromise = null
-        ffmpegInstance = null
+        ffmpeg?.terminate()
         throw e
+      } finally {
+        if (assets) {
+          URL.revokeObjectURL(assets.coreURL)
+          URL.revokeObjectURL(assets.wasmURL)
+        }
+        signal?.removeEventListener('abort', abort)
+        if (loadController === controller) {
+          loadController = null
+          loadPromise = null
+        }
       }
     })()
   }
@@ -252,7 +237,10 @@ export async function trimVideoStreamCopy(options: {
       throw new Error(`ffmpeg failed (exit ${String(code)})`)
     }
     const data = await ffmpeg.readFile(outputName, undefined, { signal })
-    if (data instanceof Uint8Array) return data
+    if (data instanceof Uint8Array) {
+      if (data.byteLength === 0) throw new Error('ffmpeg produced empty output')
+      return data
+    }
     throw new Error('Unexpected ffmpeg output')
   } finally {
     if (onProgress) ffmpeg.off('progress', onFfmpegProgress)

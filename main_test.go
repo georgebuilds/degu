@@ -188,6 +188,23 @@ func TestLoopbackMediaHandlerSecurityAndRange(t *testing.T) {
 		t.Errorf("range body = %q, want 2345", string(body))
 	}
 
+	for _, origin := range []string{"wails://wails", "wails://localhost", "wails://elsewhere"} {
+		t.Run(origin, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodHead, "/tok123/api/file/clip.mp4", nil)
+			req.Host = expectedHost
+			req.Header.Set("Origin", origin)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			want := http.StatusOK
+			if origin == "wails://elsewhere" {
+				want = http.StatusForbidden
+			}
+			if rec.Code != want {
+				t.Errorf("HEAD from %s: got %d, want %d", origin, rec.Code, want)
+			}
+		})
+	}
+
 	// Foreign Host (DNS rebinding) rejected.
 	reqBadHost := httptest.NewRequest(http.MethodGet, "/tok123/api/file/clip.mp4", nil)
 	reqBadHost.Host = "evil.example:43210"

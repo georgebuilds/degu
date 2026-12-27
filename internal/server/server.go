@@ -29,8 +29,7 @@ type Config struct {
 	SelfUpdate bool
 	// MediaBaseURL is an optional loopback origin+prefix (e.g.
 	// "http://127.0.0.1:<port>/<token>") advertised in GET /api/info so
-	// Windows Wails can stream /api/file/ directly over TCP without buffering
-	// large videos in Wails' WebResourceRequested bridge.
+	// Windows and Linux WebViews can stream /api/file/ directly over TCP.
 	MediaBaseURL string
 }
 

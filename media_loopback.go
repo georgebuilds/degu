@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package main
 
@@ -14,9 +14,8 @@ import (
 )
 
 // startDesktopMediaServer starts an ephemeral loopback HTTP listener for
-// read-only /api/file/ streaming on Windows so WebView2 <video> elements stream
-// over TCP with Range backpressure instead of buffering entire files in Wails'
-// WebResourceRequested response writer.
+// read-only /api/file/ streaming. WebView2 can use HTTP ranges without buffering
+// the entire response, and WebKitGTK can play media through a regular HTTP URI.
 func startDesktopMediaServer(root string) (string, func()) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

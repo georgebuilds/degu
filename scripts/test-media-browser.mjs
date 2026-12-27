@@ -59,9 +59,9 @@ test('the embedded app loads, trims and scrubs offline and reports failures', { 
   })
   const tags = await fetch(`${origin}/api/tags`, {
     method: 'PUT', headers: { Origin: origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ __degu: { videoLoops: {
+    body: JSON.stringify({ videoLoops: {
       'fixture.webm': [{ id: 'test-loop', startSec: 0, endSec: 1 }],
-    } } }),
+    } }),
   })
   assert.equal(tags.status, 200)
 
@@ -133,7 +133,7 @@ test('the embedded app loads, trims and scrubs offline and reports failures', { 
     let result
     for (let i = 0; i < 600; i++) {
       const payload = await (await fetch(`${origin}/api/tags`)).json()
-      result = payload['media-smoke-result']?.[0]
+      result = payload.tags['media-smoke-result']?.[0]
       if (result || desktop.exitCode !== null) break
       await delay(100)
     }

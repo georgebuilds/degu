@@ -134,7 +134,8 @@ afterEach(() => {
 describe('trimVideoStreamCopy', () => {
   describe('argument validation', () => {
     it('throws when file exceeds MAX_TRIM_INPUT_BYTES', async () => {
-      const file = makeFile('big.mp4', MAX_TRIM_INPUT_BYTES + 1)
+      const file = makeFile('big.mp4', 0)
+      Object.defineProperty(file, 'size', { value: MAX_TRIM_INPUT_BYTES + 1 })
       await expect(
         trimVideoStreamCopy({ file, startSec: 0, endSec: 10 })
       ).rejects.toThrow(/too large/i)

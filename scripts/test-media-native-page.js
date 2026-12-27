@@ -70,7 +70,7 @@ try {
 }
 
 const tags = await (await realFetch('/api/tags')).json()
-tags['media-smoke-result'] = [result]
+tags.tags['media-smoke-result'] = [result]
 const response = await realFetch('/api/tags', {
   method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tags),
 })
